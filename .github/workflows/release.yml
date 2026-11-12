@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "gradle.properties mod_version (leading v optional)"
+        description: "gradle.properties version (leading v optional)"
         required: true
         type: string
 
@@ -46,9 +46,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          project_version="$(sed -n 's/^mod_version=//p' gradle.properties | head -n 1)"
+          project_version="$(sed -n 's/^version=//p' gradle.properties | head -n 1)"
           if [[ -z "$project_version" ]]; then
-            echo "mod_version is missing from gradle.properties" >&2
+            echo "version is missing from gradle.properties" >&2
             exit 1
           fi
 
@@ -63,7 +63,7 @@ jobs:
             exit 1
           fi
           if [[ "$version" != "$project_version" ]]; then
-            echo "Release version '$version' does not match mod_version '$project_version'" >&2
+            echo "Release version '$version' does not match version '$project_version'" >&2
             exit 1
           fi
 
@@ -88,9 +88,10 @@ jobs:
           set -euo pipefail
           mkdir -p release-artifacts
           mapfile -t artifacts < <(
-            find api/build/libs fabric/build/libs neoforge/build/libs -maxdepth 1 -type f -name '*.jar' \
+            find api/build/libs common/build/libs fabric/build/libs neoforge/build/libs -maxdepth 1 -type f -name '*.jar' \
               ! -name '*-dev.jar' \
               ! -name '*-javadoc.jar' \
+              ! -name '*-sources.jar' \
               -print | sort
           )
           if (( ${#artifacts[@]} == 0 )); then

@@ -16,7 +16,12 @@ final class IrisImmediateState {
 			return null;
 		}
 		try {
-			return (Boolean) SKIP_EXTENSION.get(null);
+			Object value = SKIP_EXTENSION.get(null);
+			// Iris >= 1.11 stores skipExtension as ThreadLocal<Boolean>; older builds use a static boolean.
+			if (value instanceof ThreadLocal<?> local) {
+				value = local.get();
+			}
+			return value instanceof Boolean b ? b : null;
 		} catch (ReflectiveOperationException exception) {
 			return null;
 		}
@@ -27,8 +32,14 @@ final class IrisImmediateState {
 			return;
 		}
 		try {
-			SKIP_EXTENSION.set(null, value);
-		} catch (ReflectiveOperationException exception) {
+			if (ThreadLocal.class.isAssignableFrom(SKIP_EXTENSION.getType())) {
+				@SuppressWarnings("unchecked")
+				ThreadLocal<Boolean> local = (ThreadLocal<Boolean>) SKIP_EXTENSION.get(null);
+				local.set(value);
+			} else {
+				SKIP_EXTENSION.set(null, value);
+			}
+		} catch (ReflectiveOperationException | ClassCastException exception) {
 			Constants.LOG.debug("Could not restore Iris ImmediateState.skipExtension", exception);
 		}
 	}

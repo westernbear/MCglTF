@@ -37,8 +37,8 @@ public final class ToonAssetGenerator {
 	private static final Map<Category, Specular> SPECULAR = new EnumMap<>(Map.of(
 		Category.SKIN, new Specular("nonMetalSpecular", 0.15, 15.0),
 		Category.CLOTH, new Specular("nonMetalSpecular", 0.40, 20.0),
-		Category.HAIR, new Specular("nonMetalSpecular", 0.80, 30.0),
-		Category.METAL, new Specular("metalSpecular", 0.90, 50.0),
+		Category.HAIR, new Specular("nonMetalSpecular", 0.40, 12.0),
+		Category.METAL, new Specular("metalSpecular", 0.90, 30.0),
 		Category.EYE, new Specular("nonMetalSpecular", 0.60, 40.0),
 		Category.FACE, new Specular("nonMetalSpecular", 0.15, 15.0)));
 
@@ -93,29 +93,39 @@ public final class ToonAssetGenerator {
 			// Screen-space outlines resolve to roughly twice the width in pixels, so
 			// anything below about 0.5 breaks up into a dotted line.
 			entry.put("outlineWidth",
-				category == Category.HAIR || category == Category.CLOTH ? 1.10 : 0.90);
+				category == Category.HAIR || category == Category.CLOTH ? 0.85 : 0.68);
 			entry.put("outlineZOffset", 1.0);
 			entry.put("outlineColor", box(sheets.outlineTint(index)));
 			// The reference leaves the terminator at half Lambert and widens it with
 			// smoothness alone; the ramp gradient is only visible across this band.
+			// Skin gets a wider band so the terminator melts over joints instead of
+			// snapping at the mesh rows; metal stays tighter for a harder edge.
 			entry.put("shadowOffset", 0.0);
-			entry.put("shadowSmoothness", 0.30);
+			entry.put("shadowSmoothness", switch (category) {
+				case SKIN, FACE -> 0.42;
+				case HAIR -> 0.36;
+				case METAL -> 0.22;
+				default -> 0.30;
+			});
 			entry.put("shadeColor", List.of(1.0, 1.0, 1.0, 1.0));
 			// A screen-space pixel offset, so it has to be sized in pixels for the
 			// depth difference to register at all.
-			entry.put("rimOffset", isHair && !isFace ? 5.0 : 4.0);
+			entry.put("rimOffset", isHair && !isFace ? 3.0 : 4.0);
 			entry.put("rimThreshold", 0.15);
-			entry.put("rimIntensity", isHair && !isFace ? 0.6 : 0.45);
+			entry.put("rimIntensity", isHair && !isFace ? 0.30 : 0.45);
 			entry.put("rimPower", 5.0);
 			Specular specular = SPECULAR.get(category);
 			entry.put(specular.key(), specular.intensity());
 			entry.put("specularShininess", specular.shininess());
 			if (isFace) {
+				// The face mesh sits inside the hair silhouette, so an outline only
+				// shows as a hard stroke along the jaw against the neck.
+				entry.put("outline", false);
 				entry.put("face", true);
 				entry.put("faceSdfLayout", "directional-rg");
 				entry.put("faceLightMap", faceLightMap);
 				entry.put("faceShadow", faceShadow);
-				entry.put("blushIntensity", 0.45);
+				entry.put("blushIntensity", 0.30);
 				entry.put("faceShadowStrength", 1.0);
 			} else if (category == Category.METAL) {
 				entry.put("matcapTexture", matcap);

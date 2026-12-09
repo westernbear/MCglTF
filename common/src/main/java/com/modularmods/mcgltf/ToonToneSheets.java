@@ -16,19 +16,23 @@ final class ToonToneSheets {
 	/**
 	 * Rows are indexed the way the reference shader indexes them from the LightMap
 	 * alpha: soft common cloth, skin, hair, metal, then remaining matte surfaces.
+	 * The deep colours are measured from the official Genshin shadow ramp sheets:
+	 * they stay almost flat across most of the range and only rise to the lit
+	 * colour in the last stretch, which is what makes the artificial subsurface
+	 * band at the terminator instead of a long muddy gradient.
 	 */
 	private static final Band[] BODY_BANDS = {
-		band(0.60F, 0.53F, 0.58F, 0.86F, 0.75F, 0.75F, 0.50F, 0.86F),
-		band(0.70F, 0.49F, 0.49F, 0.94F, 0.73F, 0.69F, 0.44F, 0.88F),
-		band(0.53F, 0.51F, 0.65F, 0.80F, 0.76F, 0.89F, 0.52F, 0.87F),
-		band(0.43F, 0.46F, 0.58F, 0.72F, 0.76F, 0.90F, 0.62F, 0.90F),
-		band(0.58F, 0.56F, 0.61F, 0.84F, 0.80F, 0.83F, 0.52F, 0.87F)};
+		band(0.725F, 0.733F, 0.859F, 0.90F, 0.89F, 0.90F, 0.84F, 0.97F),
+		band(0.965F, 0.845F, 0.825F, 1.00F, 0.945F, 0.905F, 0.84F, 0.97F),
+		band(0.725F, 0.733F, 0.894F, 0.93F, 0.91F, 0.90F, 0.84F, 0.97F),
+		band(0.682F, 0.686F, 0.792F, 0.90F, 0.93F, 1.00F, 0.84F, 0.97F),
+		band(0.784F, 0.796F, 0.882F, 0.96F, 0.96F, 0.97F, 0.84F, 0.97F)};
 	private static final Band[] HAIR_BANDS = {
-		band(0.52F, 0.48F, 0.60F, 0.80F, 0.74F, 0.86F, 0.50F, 0.86F),
-		band(0.62F, 0.47F, 0.52F, 0.90F, 0.72F, 0.72F, 0.46F, 0.88F),
-		band(0.46F, 0.45F, 0.62F, 0.76F, 0.74F, 0.92F, 0.54F, 0.88F),
-		band(0.40F, 0.43F, 0.58F, 0.70F, 0.74F, 0.90F, 0.62F, 0.90F),
-		band(0.50F, 0.49F, 0.58F, 0.80F, 0.77F, 0.84F, 0.52F, 0.87F)};
+		band(0.737F, 0.745F, 0.859F, 0.94F, 0.91F, 0.87F, 0.84F, 0.97F),
+		band(0.682F, 0.690F, 0.824F, 0.96F, 0.88F, 0.78F, 0.84F, 0.97F),
+		band(0.718F, 0.776F, 0.894F, 0.95F, 0.90F, 0.83F, 0.84F, 0.97F),
+		band(0.647F, 0.694F, 0.824F, 0.85F, 0.93F, 1.00F, 0.84F, 0.97F),
+		band(0.733F, 0.745F, 0.871F, 0.92F, 0.92F, 0.95F, 0.84F, 0.97F)};
 	private static final float[] NIGHT_TINT = {0.74F, 0.80F, 1.00F};
 
 	private ToonToneSheets() {

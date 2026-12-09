@@ -32,12 +32,12 @@ final class ToonMaterialSheets {
 	}
 
 	private static final Map<Category, Response> RESPONSES = new EnumMap<>(Map.of(
-		Category.SKIN, new Response(0.42F, 0.56F, 0.02F, 0.08F, 0.20F, 0.30F),
-		Category.CLOTH, new Response(0.40F, 0.56F, 0.06F, 0.18F, 0.35F, 0.70F),
-		Category.HAIR, new Response(0.40F, 0.55F, 0.18F, 0.42F, 0.55F, 0.50F),
+		Category.SKIN, new Response(0.72F, 0.88F, 0.02F, 0.08F, 0.20F, 0.30F),
+		Category.CLOTH, new Response(0.34F, 0.48F, 0.06F, 0.18F, 0.35F, 0.70F),
+		Category.HAIR, new Response(0.40F, 0.55F, 0.18F, 0.42F, 0.62F, 0.50F),
 		Category.METAL, new Response(0.42F, 0.56F, 0.94F, 1.00F, 0.90F, 0.95F),
 		Category.EYE, new Response(1.00F, 1.00F, 0.30F, 0.60F, 0.45F, 0.30F),
-		Category.FACE, new Response(0.42F, 0.56F, 0.02F, 0.08F, 0.20F, 0.30F)));
+		Category.FACE, new Response(0.72F, 0.88F, 0.02F, 0.08F, 0.20F, 0.30F)));
 
 	private static final int LIGHT_MAP_SIZE = 512;
 
@@ -178,13 +178,11 @@ final class ToonMaterialSheets {
 		boolean[] face = faceRegion(sample, albedo, forwardSign);
 		float[] horizontal = new float[width * height];
 		float[] vertical = new float[width * height];
-		float[] depth = new float[width * height];
 		int count = 0;
 		for (int texel = 0; texel < face.length; texel++) {
 			if (face[texel]) {
 				horizontal[count] = sample.position(texel, 0);
 				vertical[count] = sample.position(texel, 1);
-				depth[count] = sample.position(texel, 2) * forwardSign;
 				count++;
 			}
 		}
@@ -194,10 +192,6 @@ final class ToonMaterialSheets {
 		float maximumY = percentile(vertical, count, 98.0);
 		float centerX = 0.5F * (minimumX + maximumX);
 		float halfWidth = Math.max(0.5F * (maximumX - minimumX), 1.0E-6F);
-		// The notional head sphere sits one radius behind the tip of the nose, which is
-		// the frontmost face sample along the forward axis.
-		float radius = Math.max(halfWidth, 1.0E-4F);
-		float centerDepth = percentile(depth, count, 98.0) - radius;
 
 		int texels = width * height;
 		float[] centeredX = new float[texels];
@@ -219,6 +213,80 @@ final class ToonMaterialSheets {
 					- Math.min(red, Math.min(green, blue));
 			}
 		}
+		// One radius for the whole face still traces a straight terminator; a
+		// hand-authored map bows its isolines around the cheekbones and recedes at
+		// the chin, so the notional head narrows with height instead. Take the
+		// silhouette half-width of each horizontal slice, smooth it so texture
+		// seams cannot step the boundary, and use it as the local sphere radius.
+		int heightBins = 64;
+		int[] binCounts = new int[heightBins];
+		for (int texel = 0; texel < face.length; texel++) {
+			if (face[texel]) {
+				int bin = Math.min((int)(centeredY[texel] * heightBins), heightBins - 1);
+				binCounts[bin]++;
+			}
+		}
+		float[][] binValues = new float[heightBins][];
+		for (int bin = 0; bin < heightBins; bin++) {
+			binValues[bin] = new float[binCounts[bin]];
+		}
+		int[] binFill = new int[heightBins];
+		for (int texel = 0; texel < face.length; texel++) {
+			if (face[texel]) {
+				int bin = Math.min((int)(centeredY[texel] * heightBins), heightBins - 1);
+				float rightward = (sample.position(texel, 0) - centerX) * rightSign;
+				binValues[bin][binFill[bin]++] = Math.abs(rightward);
+			}
+		}
+		float[] widthProfile = new float[heightBins];
+		java.util.Arrays.fill(widthProfile, Float.NaN);
+		for (int bin = 0; bin < heightBins; bin++) {
+			if (binCounts[bin] > 0) {
+				widthProfile[bin] = percentile(binValues[bin], binCounts[bin], 95.0);
+			}
+		}
+		int firstKnown = -1;
+		int lastKnown = -1;
+		for (int bin = 0; bin < heightBins; bin++) {
+			if (!Float.isNaN(widthProfile[bin])) {
+				if (firstKnown < 0) {
+					firstKnown = bin;
+				}
+				lastKnown = bin;
+			}
+		}
+		if (firstKnown >= 0) {
+			for (int bin = 0; bin < firstKnown; bin++) {
+				widthProfile[bin] = widthProfile[firstKnown];
+			}
+			for (int bin = lastKnown + 1; bin < heightBins; bin++) {
+				widthProfile[bin] = widthProfile[lastKnown];
+			}
+			int previous = firstKnown;
+			for (int bin = firstKnown + 1; bin <= lastKnown; bin++) {
+				if (!Float.isNaN(widthProfile[bin])) {
+					for (int gap = previous + 1; gap < bin; gap++) {
+						float fraction = (float)(gap - previous) / (bin - previous);
+						widthProfile[gap] = widthProfile[previous]
+							+ (widthProfile[bin] - widthProfile[previous]) * fraction;
+					}
+					previous = bin;
+				}
+			}
+			float[] smoothed = new float[heightBins];
+			for (int bin = 0; bin < heightBins; bin++) {
+				float total = 0.0F;
+				for (int offset = -3; offset <= 3; offset++) {
+					int clamped = Math.min(Math.max(bin + offset, 0), heightBins - 1);
+					total += widthProfile[clamped];
+				}
+				// Recede at the chin and widen at the forehead beyond what the
+				// silhouette alone gives, so the boundary stays off the nose centre.
+				smoothed[bin] = total / 7.0F * (0.82F + 0.36F * bin / (heightBins - 1));
+			}
+			widthProfile = smoothed;
+		}
+
 		ToonFaceFeatures.Centers features = ToonFaceFeatures.compute(face, centeredX, centeredY,
 			luminance, saturation);
 
@@ -228,9 +296,11 @@ final class ToonMaterialSheets {
 			for (int x = 0; x < width; x++) {
 				int texel = y * width + x;
 				float rightward = (sample.position(texel, 0) - centerX) * rightSign;
-				float ahead = sample.position(texel, 2) * forwardSign - centerDepth;
+				int bin = Math.min((int)(centeredY[texel] * heightBins), heightBins - 1);
+				float localHalfWidth = Math.max(widthProfile[bin],
+					Math.max(halfWidth * 0.20F, 1.0E-4F));
 				float sphereSine = clamp(rightward
-					/ Math.max((float)Math.hypot(rightward, ahead), 1.0E-6F), -1.0F, 1.0F);
+					/ Math.max((float)Math.hypot(rightward, localHalfWidth), 1.0E-6F), -1.0F, 1.0F);
 				float normalHorizontal = Math.max(
 					(float)Math.hypot(sample.normal(texel, 0), sample.normal(texel, 2)), 1.0E-6F);
 				float normalSine = clamp(sample.normal(texel, 0) * rightSign / normalHorizontal,

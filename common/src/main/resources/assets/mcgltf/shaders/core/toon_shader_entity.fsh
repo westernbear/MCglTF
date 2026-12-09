@@ -96,7 +96,12 @@ float faceShadow(vec2 uv, vec3 lightDirection) {
         shadowUv.x = mix(shadowUv.x, 1.0 - shadowUv.x, step(0.0, crossDirection));
         sdf = texture(FaceLightMapTexture, shadowUv).r;
     }
-    float shadow = step(-0.5 * forwardDotLight + 0.5 + FaceParams.y, sdf);
+    // Soften the terminator over a narrow SDF band: procedural maps have no
+    // hand-painted contour detail, and a binary step turns any remaining
+    // straightness in the isolines into a visible seam (ZZZ/Endfield shipped
+    // shaders carry an explicit smoothness channel for the same reason).
+    float shadowEdge = -0.5 * forwardDotLight + 0.5 + FaceParams.y;
+    float shadow = smoothstep(shadowEdge - 0.045, shadowEdge + 0.045, sdf);
     float forceLit = texture(FaceShadowTexture, uv).a;
     return mix(shadow, 1.0, forceLit);
 }

@@ -38,7 +38,7 @@ public final class ToonAssetGenerator {
 		Category.SKIN, new Specular("nonMetalSpecular", 0.15, 15.0),
 		Category.CLOTH, new Specular("nonMetalSpecular", 0.40, 20.0),
 		Category.HAIR, new Specular("nonMetalSpecular", 0.40, 12.0),
-		Category.METAL, new Specular("metalSpecular", 0.90, 12.0),
+		Category.METAL, new Specular("metalSpecular", 0.90, 6.0),
 		Category.EYE, new Specular("nonMetalSpecular", 0.60, 40.0),
 		Category.FACE, new Specular("nonMetalSpecular", 0.15, 15.0)));
 

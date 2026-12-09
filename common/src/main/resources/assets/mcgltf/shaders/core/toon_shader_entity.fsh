@@ -227,7 +227,18 @@ void main() {
     // Matcap sheets are authored with the highlight upwards under Unity's bottom-up
     // V axis, so the lookup is mirrored to keep metal lit from above here.
     vec3 matcap = srgbToLinear(texture(MatcapTexture, vec2(normal.x, -normal.y) * 0.5 + 0.5).rgb);
-    vec3 nonMetallic = vec3(step(1.1, lightMap.b + blinnPhong) * lightMap.r * MaterialParams.z);
+    // Hair locks are sculpted tubes whose normals rotate around the lock axis, so
+    // the plain Blinn gate fires in isolated facets along each strand. For the
+    // hair ramp row, stretch the normal along view Y (the hanging direction of an
+    // upright character's locks) to elongate the lobe along the strands, and soften
+    // the gate so the highlight cannot sparkle per facet.
+    vec3 hairNormal = normalize(normal + vec3(0.0, 0.55, 0.0));
+    float hairBlinn = pow(max(dot(hairNormal, halfDirection), 0.0), max(SpecularParams.x, 0.0001));
+    float nonMetalGate = step(1.1, lightMap.b + blinnPhong);
+    if (abs(material - 2.0) < 0.01) {
+        nonMetalGate = smoothstep(1.02, 1.22, lightMap.b + hairBlinn);
+    }
+    vec3 nonMetallic = vec3(nonMetalGate * lightMap.r * MaterialParams.z);
     vec3 metallic = blinnPhong * lightMap.b * albedo * matcap * MaterialParams.w;
     float metalSelector = max(step(0.9, lightMap.r), SpecularParams.z);
     vec3 specular = mix(nonMetallic, metallic, metalSelector);

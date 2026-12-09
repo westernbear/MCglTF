@@ -38,7 +38,7 @@ public final class ToonAssetGenerator {
 		Category.SKIN, new Specular("nonMetalSpecular", 0.15, 15.0),
 		Category.CLOTH, new Specular("nonMetalSpecular", 0.40, 20.0),
 		Category.HAIR, new Specular("nonMetalSpecular", 0.40, 12.0),
-		Category.METAL, new Specular("metalSpecular", 0.90, 30.0),
+		Category.METAL, new Specular("metalSpecular", 0.90, 12.0),
 		Category.EYE, new Specular("nonMetalSpecular", 0.60, 40.0),
 		Category.FACE, new Specular("nonMetalSpecular", 0.15, 15.0)));
 
@@ -110,9 +110,9 @@ public final class ToonAssetGenerator {
 			entry.put("shadeColor", List.of(1.0, 1.0, 1.0, 1.0));
 			// A screen-space pixel offset, so it has to be sized in pixels for the
 			// depth difference to register at all.
-			entry.put("rimOffset", isHair && !isFace ? 3.0 : 4.0);
+			entry.put("rimOffset", isHair && !isFace ? 2.0 : 4.0);
 			entry.put("rimThreshold", 0.15);
-			entry.put("rimIntensity", isHair && !isFace ? 0.30 : 0.45);
+			entry.put("rimIntensity", isHair && !isFace ? 0.18 : 0.45);
 			entry.put("rimPower", 5.0);
 			Specular specular = SPECULAR.get(category);
 			entry.put(specular.key(), specular.intensity());

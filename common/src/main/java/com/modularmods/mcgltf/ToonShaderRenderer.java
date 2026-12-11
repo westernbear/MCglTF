@@ -11,32 +11,33 @@ import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
-import com.mojang.blaze3d.PrimitiveTopology;
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.buffers.Std140SizeCalculator;
-import com.mojang.blaze3d.pipeline.BindGroupLayout;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.ColorTargetState;
-import com.mojang.blaze3d.pipeline.DepthStencilState;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.platform.CompareOp;
-import com.mojang.blaze3d.shaders.UniformType;
-import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuSampler;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BindGroupLayouts;
-import net.minecraft.client.renderer.DynamicUniformStorage;
+import net.minecraft.client.renderer.DynamicGpuDataStorage;
+import net.minecraft.client.renderer.DynamicGpuDataStorageMapped;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.texture.AbstractTexture;
@@ -64,21 +65,21 @@ final class ToonShaderRenderer {
 		.build();
 	private static final BindGroupLayout MATERIAL_LAYOUT = BindGroupLayout.builder()
 		.withUniform("ToonMaterial", UniformType.UNIFORM_BUFFER)
-		.withSampler("BaseTexture")
-		.withSampler("AlphaTexture")
-		.withSampler("ShadeTexture")
-		.withSampler("NormalTexture")
-		.withSampler("EmissionTexture")
-		.withSampler("MatcapTexture")
-		.withSampler("RimTexture")
-		.withSampler("OutlineWidthTexture")
-		.withSampler("LightMapTexture")
-		.withSampler("FaceLightMapTexture")
-		.withSampler("FaceShadowTexture")
-		.withSampler("RampTexture")
-		.withSampler("MinecraftLightmap")
-		.withSampler("SceneDepth")
-		.withSampler("ToonDepth")
+		.withUniform("BaseTexture", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("AlphaTexture", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("ShadeTexture", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("NormalTexture", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("EmissionTexture", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("MatcapTexture", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("RimTexture", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("OutlineWidthTexture", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("LightMapTexture", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("FaceLightMapTexture", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("FaceShadowTexture", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("RampTexture", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("MinecraftLightmap", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("SceneDepth", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("ToonDepth", UniformType.COMBINED_IMAGE_SAMPLER)
 		.build();
 	private static final RenderPipeline BASE_CULL = pipeline("toon_shader_base_cull", false, false, true, true, false);
 	private static final RenderPipeline BASE_DOUBLE_SIDED = pipeline("toon_shader_base_double_sided", false, false, false, true, false);
@@ -90,10 +91,11 @@ final class ToonShaderRenderer {
 	private static final RenderPipeline[] PIPELINES = {BASE_CULL, BASE_DOUBLE_SIDED, BLEND_CULL,
 		BLEND_DOUBLE_SIDED, DEPTH_CULL, DEPTH_DOUBLE_SIDED, OUTLINE};
 	private static final StagedVertexBuffer BUFFER = new StagedVertexBuffer(() -> "MCglTF ToonShader", 1024 * 1024);
-	private static final DynamicUniformStorage<MaterialUniform> UNIFORMS =
-		new DynamicUniformStorage<>("MCglTF ToonShader materials", MATERIAL_UBO_SIZE, 32);
-	private static final DynamicUniformStorage<ProjectionUniform> PROJECTION_UNIFORMS =
-		new DynamicUniformStorage<>("MCglTF ToonShader projection", PROJECTION_UBO_SIZE, 1);
+	// 128 mirrors vanilla DynamicGpuData's uniform-buffer usage flag.
+	private static final DynamicGpuDataStorage<MaterialUniform> UNIFORMS =
+		new DynamicGpuDataStorageMapped<>("MCglTF ToonShader materials", MATERIAL_UBO_SIZE, 128, 32);
+	private static final DynamicGpuDataStorage<ProjectionUniform> PROJECTION_UNIFORMS =
+		new DynamicGpuDataStorageMapped<>("MCglTF ToonShader projection", PROJECTION_UBO_SIZE, 128, 1);
 	private static final List<QueuedDraw> DRAWS = new ArrayList<>();
 	private static final Matrix4f PROJECTION = new Matrix4f();
 
@@ -169,7 +171,7 @@ final class ToonShaderRenderer {
 				BUFFER.upload();
 				GpuSampler sceneDepthSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
 				GpuTextureView sceneDepthView = target.getDepthTextureView();
-				var projectionUniform = PROJECTION_UNIFORMS.writeUniform(new ProjectionUniform(PROJECTION));
+				var projectionUniform = PROJECTION_UNIFORMS.writeData(new ProjectionUniform(PROJECTION));
 				try (RenderPass pass = encoder.createRenderPass(() -> "MCglTF ToonShader depth prepass",
 					ToonShaderPostProcess.colorView(), Optional.empty(), ToonShaderPostProcess.depthView(),
 					OptionalDouble.of(0.0D))) {
@@ -215,17 +217,17 @@ final class ToonShaderRenderer {
 		if (info == null) {
 			return;
 		}
-		pass.setPipeline(pipeline);
+		pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
 		RenderSystem.bindDefaultUniforms(pass);
 		pass.setUniform("ToonProjection", projectionUniform);
 		pass.setUniform("ToonMaterial",
-			UNIFORMS.writeUniform(new MaterialUniform(draw.material, draw.frame, draw.packedLight,
+			UNIFORMS.writeData(new MaterialUniform(draw.material, draw.frame, draw.packedLight,
 				draw.positionTransform, draw.normalTransform)));
 		bindMaterial(pass, draw.material);
-		pass.bindTexture("MinecraftLightmap", Minecraft.getInstance().gameRenderer.levelLightmap(),
+		pass.setUniform("MinecraftLightmap", Minecraft.getInstance().gameRenderer.levelLightmap(),
 			RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-		pass.bindTexture("SceneDepth", sceneDepthView, sceneDepthSampler);
-		pass.bindTexture("ToonDepth", ToonShaderPostProcess.sampledDepthView(), sceneDepthSampler);
+		pass.setUniform("SceneDepth", sceneDepthView, sceneDepthSampler);
+		pass.setUniform("ToonDepth", ToonShaderPostProcess.sampledDepthView(), sceneDepthSampler);
 		pass.setVertexBuffer(0, info.vertexBuffer().slice());
 		pass.draw(info.indexCount(), 1, info.baseVertex(), 0);
 	}
@@ -256,7 +258,7 @@ final class ToonShaderRenderer {
 
 	private static void bind(RenderPass pass, String name, Identifier identifier) {
 		AbstractTexture texture = Minecraft.getInstance().getTextureManager().getTexture(identifier);
-		pass.bindTexture(name, texture.getTextureView(), texture.getSampler());
+		pass.setUniform(name, texture.getTextureView(), texture.getSampler());
 	}
 
 	private static void emit(VertexConsumer consumer, float[] positions, float[] normals, float[] tangents,
@@ -325,7 +327,7 @@ final class ToonShaderRenderer {
 				blend ? Optional.of(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA) : Optional.empty(),
 				GpuFormat.RGBA16_FLOAT, ColorTargetState.WRITE_ALL));
 		}
-		return RenderPipelines.register(builder.build());
+		return builder.build();
 	}
 
 	record Material(Identifier baseTexture, Identifier alphaTexture, Identifier shadeTexture, Identifier normalTexture,
@@ -354,7 +356,7 @@ final class ToonShaderRenderer {
 
 	private record MaterialUniform(Material material, ToonShaderModel.Frame frame, int packedLight,
 		Matrix4f positionTransform, Matrix4f normalTransform)
-		implements DynamicUniformStorage.DynamicUniform {
+		implements DynamicGpuDataStorage.DynamicGpuData {
 		@Override
 		public void write(java.nio.ByteBuffer buffer) {
 			Material m = material;
@@ -394,7 +396,7 @@ final class ToonShaderRenderer {
 		}
 	}
 
-	private record ProjectionUniform(Matrix4f projection) implements DynamicUniformStorage.DynamicUniform {
+	private record ProjectionUniform(Matrix4f projection) implements DynamicGpuDataStorage.DynamicGpuData {
 		@Override
 		public void write(java.nio.ByteBuffer buffer) {
 			Std140Builder.intoBuffer(buffer).putMat4f(projection);

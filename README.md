@@ -1,22 +1,22 @@
-# MCglTF for Minecraft 26.2
+# MCglTF for Minecraft 26.3
 
-A client-side glTF/GLB/VRM model loader for Minecraft 26.2 on **Fabric** and **NeoForge**. Models are submitted through Minecraft's Blaze3D render pipeline, so vanilla rendering, Iris 1.11.x, entity passes, and first-person hand passes share the same state management instead of using raw OpenGL hooks.
+A client-side glTF/GLB/VRM model loader for Minecraft 26.3 on **Fabric** and **NeoForge**. Models are submitted through Minecraft's render pipeline, so vanilla rendering, Iris 1.12.x, entity passes, and first-person hand passes share the same state management instead of using raw OpenGL hooks.
 
 [![](https://cf.way2muchnoise.eu/title/mcgltf.svg)](https://www.curseforge.com/minecraft/mc-mods/mcgltf) [![](https://cf.way2muchnoise.eu/versions/mcgltf.svg)](https://www.curseforge.com/minecraft/mc-mods/mcgltf) [![](https://cf.way2muchnoise.eu/mcgltf.svg)](https://www.curseforge.com/minecraft/mc-mods/mcgltf)
 
 ## Requirements
 
-- Minecraft 26.2
+- Minecraft 26.3
 - Java 25
 
 **Fabric**
 
-- Fabric Loader 0.19.3 or newer
-- Fabric API 0.156.0+26.2
+- Fabric Loader 0.19.5 or newer
+- Fabric API 0.169.0+26.3
 
 **NeoForge**
 
-- NeoForge 26.2.0.1-beta or newer
+- NeoForge 26.3.0.119 or newer
 
 ## Project layout
 
@@ -24,9 +24,9 @@ This repository is a [MultiLoader-Template](https://github.com/jaredlll08/MultiL
 
 | Module | Output | Purpose |
 |--------|--------|---------|
-| `api` | `mcgltf-api-26.2-*.jar` | Stable public API for dependent mods (`modCompileOnly`) |
-| `fabric` | `MCglTF-Fabric-26.2-*.jar` | Fabric runtime |
-| `neoforge` | `MCglTF-NeoForge-26.2-*.jar` | NeoForge runtime |
+| `api` | `mcgltf-api-26.3-*.jar` | Stable public API for dependent mods (`modCompileOnly`) |
+| `fabric` | `MCglTF-Fabric-26.3-*.jar` | Fabric runtime |
+| `neoforge` | `MCglTF-NeoForge-26.3-*.jar` | NeoForge runtime |
 | `common` | internal | Shared renderer implementation |
 
 ## Usage
@@ -53,8 +53,8 @@ Example mod: https://github.com/ModularMods/MCglTF-Example
 
 ```gradle
 dependencies {
-    modCompileOnly "com.modularmods.mcgltf:mcgltf-api:26.2-2.4.0"
-    modRuntimeOnly "com.modularmods.mcgltf:MCglTF-Fabric:26.2-2.4.0"
+    modCompileOnly "com.modularmods.mcgltf:mcgltf-api:26.3-2.5.0"
+    modRuntimeOnly "com.modularmods.mcgltf:MCglTF-Fabric:26.3-2.5.0"
 }
 ```
 

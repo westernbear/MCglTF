@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
 uniform sampler2D BaseTexture;
 uniform sampler2D AlphaTexture;
@@ -46,15 +47,15 @@ layout(std140) uniform ToonProjection {
     mat4 ToonProjectionMatrix;
 };
 
-in vec4 vertexColor;
-in vec4 lightMapColor;
-in vec2 texCoord0;
-in vec2 backTexCoord;
-in vec3 viewPosition;
-in vec3 viewNormal;
-in vec4 viewTangent;
+layout(location = 0) in vec4 vertexColor;
+layout(location = 1) in vec4 lightMapColor;
+layout(location = 2) in vec2 texCoord0;
+layout(location = 3) in vec2 backTexCoord;
+layout(location = 4) in vec3 viewPosition;
+layout(location = 5) in vec3 viewNormal;
+layout(location = 6) in vec4 viewTangent;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 vec3 srgbToLinear(vec3 color) {
     vec3 low = color / 12.92;

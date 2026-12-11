@@ -5,19 +5,20 @@ import java.util.OptionalDouble;
 
 import org.joml.Vector4f;
 
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.pipeline.BindGroupLayout;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.ColorTargetState;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuSampler;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
@@ -27,21 +28,21 @@ final class ToonShaderPostProcess {
 	private static final int COLOR_USAGE = GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT;
 	static final Vector4f CLEAR = new Vector4f(0.0F, 0.0F, 0.0F, 0.0F);
 	private static final BindGroupLayout SOURCE_LAYOUT = BindGroupLayout.builder()
-		.withSampler("ToonSource")
+		.withUniform("ToonSource", UniformType.COMBINED_IMAGE_SAMPLER)
 		.build();
 	private static final BindGroupLayout BLUR_LAYOUT = BindGroupLayout.builder()
-		.withSampler("ToonSource")
-		.withSampler("ToonFull")
+		.withUniform("ToonSource", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("ToonFull", UniformType.COMBINED_IMAGE_SAMPLER)
 		.build();
 	private static final BindGroupLayout UPSAMPLE_LAYOUT = BindGroupLayout.builder()
-		.withSampler("BloomA")
-		.withSampler("BloomB")
-		.withSampler("BloomC")
-		.withSampler("BloomD")
+		.withUniform("BloomA", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("BloomB", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("BloomC", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("BloomD", UniformType.COMBINED_IMAGE_SAMPLER)
 		.build();
 	private static final BindGroupLayout RESOLVE_LAYOUT = BindGroupLayout.builder()
-		.withSampler("ToonHdr")
-		.withSampler("BloomTexture")
+		.withUniform("ToonHdr", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("BloomTexture", UniformType.COMBINED_IMAGE_SAMPLER)
 		.build();
 	private static final RenderPipeline PREFILTER = pipeline("toon_bloom_prefilter", "toon_bloom_prefilter",
 		SOURCE_LAYOUT, GpuFormat.RGBA16_FLOAT, ColorTargetState.WRITE_ALL, false);
@@ -100,14 +101,11 @@ final class ToonShaderPostProcess {
 		close();
 		try {
 			for (RenderPipeline pipeline : PIPELINES) {
-				if (!RenderSystem.getDevice().precompilePipeline(pipeline).isValid()) {
-					throw new IllegalStateException("Could not compile " + pipeline.getLocation());
-				}
+				// Compiles on demand through the fallback pipeline cache; throws when the shader is invalid.
+				RenderSystem.getCompiledPipeline(pipeline);
 			}
 			for (RenderPipeline pipeline : toonPipelines) {
-				if (!RenderSystem.getDevice().precompilePipeline(pipeline).isValid()) {
-					throw new IllegalStateException("Could not compile " + pipeline.getLocation());
-				}
+				RenderSystem.getCompiledPipeline(pipeline);
 			}
 			toonHdr = texture("MCglTF ToonShader HDR", target.width, target.height);
 			toonHdrView = RenderSystem.getDevice().createTextureView(toonHdr);
@@ -173,13 +171,13 @@ final class ToonShaderPostProcess {
 			blurPass(encoder, "vertical 1x " + i, bloomAViews[i], BLUR_VERTICAL_1X, bloomBViews[i], linear);
 		}
 		try (RenderPass pass = encoder.createRenderPass(() -> "MCglTF ToonShader bloom upsample",
-			bloomBViews[0], Optional.empty(), null, OptionalDouble.empty())) {
-			pass.setPipeline(UPSAMPLE);
+			bloomBViews[0], Optional.empty())) {
+			pass.setPipeline(RenderSystem.getCompiledPipeline(UPSAMPLE));
 			RenderSystem.bindDefaultUniforms(pass);
-			pass.bindTexture("BloomA", bloomAViews[0], linear);
-			pass.bindTexture("BloomB", bloomAViews[1], linear);
-			pass.bindTexture("BloomC", bloomAViews[2], linear);
-			pass.bindTexture("BloomD", bloomAViews[3], linear);
+			pass.setUniform("BloomA", bloomAViews[0], linear);
+			pass.setUniform("BloomB", bloomAViews[1], linear);
+			pass.setUniform("BloomC", bloomAViews[2], linear);
+			pass.setUniform("BloomD", bloomAViews[3], linear);
 			pass.draw(3, 1, 0, 0);
 		}
 		compositePass(encoder, target, "post resolve", RESOLVE, linear);
@@ -188,11 +186,11 @@ final class ToonShaderPostProcess {
 	private static void compositePass(CommandEncoder encoder, RenderTarget target, String name,
 		RenderPipeline pipeline, GpuSampler sampler) {
 		try (RenderPass pass = encoder.createRenderPass(() -> "MCglTF ToonShader " + name,
-			target.getColorTextureView(), Optional.empty(), null, OptionalDouble.empty())) {
-			pass.setPipeline(pipeline);
+			target.getColorTextureView(), Optional.empty())) {
+			pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
 			RenderSystem.bindDefaultUniforms(pass);
-			pass.bindTexture("ToonHdr", toonHdrView, sampler);
-			pass.bindTexture("BloomTexture", bloomBViews[0], sampler);
+			pass.setUniform("ToonHdr", toonHdrView, sampler);
+			pass.setUniform("BloomTexture", bloomBViews[0], sampler);
 			pass.draw(3, 1, 0, 0);
 		}
 	}
@@ -231,10 +229,10 @@ final class ToonShaderPostProcess {
 	private static void sourcePass(CommandEncoder encoder, String name, GpuTextureView destination,
 		RenderPipeline pipeline, GpuTextureView source, GpuSampler sampler) {
 		try (RenderPass pass = encoder.createRenderPass(() -> "MCglTF ToonShader bloom " + name,
-			destination, Optional.empty(), null, OptionalDouble.empty())) {
-			pass.setPipeline(pipeline);
+			destination, Optional.empty())) {
+			pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
 			RenderSystem.bindDefaultUniforms(pass);
-			pass.bindTexture("ToonSource", source, sampler);
+			pass.setUniform("ToonSource", source, sampler);
 			pass.draw(3, 1, 0, 0);
 		}
 	}
@@ -242,11 +240,11 @@ final class ToonShaderPostProcess {
 	private static void blurPass(CommandEncoder encoder, String name, GpuTextureView destination,
 		RenderPipeline pipeline, GpuTextureView source, GpuSampler sampler) {
 		try (RenderPass pass = encoder.createRenderPass(() -> "MCglTF ToonShader bloom " + name,
-			destination, Optional.empty(), null, OptionalDouble.empty())) {
-			pass.setPipeline(pipeline);
+			destination, Optional.empty())) {
+			pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
 			RenderSystem.bindDefaultUniforms(pass);
-			pass.bindTexture("ToonSource", source, sampler);
-			pass.bindTexture("ToonFull", toonHdrView, sampler);
+			pass.setUniform("ToonSource", source, sampler);
+			pass.setUniform("ToonFull", toonHdrView, sampler);
 			pass.draw(3, 1, 0, 0);
 		}
 	}
@@ -279,6 +277,7 @@ final class ToonShaderPostProcess {
 		for (String define : defines) {
 			builder.withShaderDefine(define);
 		}
-		return RenderPipelines.register(builder.build());
+		// 26.3: RenderPipelines.register is private; the pipeline cache compiles on demand.
+		return builder.build();
 	}
 }

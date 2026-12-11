@@ -136,7 +136,7 @@ public final class MCglTFGameTestClient implements ClientModInitializer {
 		poseStack.pushPose();
 		poseStack.translate(target.x - camera.x, target.y - camera.y, target.z - camera.z);
 		poseStack.scale(scale, scale, scale);
-		poseStack.mulPose(Axis.YP.rotationDegrees(180.0F));
+		poseStack.rotate(Axis.YP.rotationDegrees(180.0F));
 		BlockPos lightPosition = BlockPos.containing(target);
 		int packedLight = LightCoordsUtil.pack(
 			minecraft.level.getBrightness(LightLayer.BLOCK, lightPosition),
@@ -246,7 +246,7 @@ public final class MCglTFGameTestClient implements ClientModInitializer {
 		poseStack.pushPose();
 		poseStack.translate(0.0F, -1.35F, -2.2F);
 		poseStack.scale(0.55F, 0.55F, 0.55F);
-		poseStack.mulPose(Axis.YP.rotationDegrees(180.0F));
+		poseStack.rotate(Axis.YP.rotationDegrees(180.0F));
 		model.submit(0, poseStack, collector, packedLight, OverlayTexture.NO_OVERLAY);
 		handSubmissions++;
 		poseStack.popPose();

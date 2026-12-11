@@ -37,12 +37,11 @@ final class MToonRenderTypes {
 			.withLocation(Identifier.fromNamespaceAndPath(Constants.MOD_ID, "pipeline/" + name))
 			.withVertexShader(Identifier.fromNamespaceAndPath(Constants.MOD_ID, "core/mtoon_entity"))
 			.withFragmentShader(Identifier.fromNamespaceAndPath(Constants.MOD_ID, "core/mtoon_entity"))
+			.withColorTargetState(translucent ? new ColorTargetState(BlendFunction.TRANSLUCENT)
+				: ColorTargetState.DEFAULT)
 			.withCull(false);
 		if (cutout) {
 			builder.withShaderDefine("ALPHA_CUTOUT", 0.1F);
-		}
-		if (translucent) {
-			builder.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT));
 		}
 		return builder.build();
 	}

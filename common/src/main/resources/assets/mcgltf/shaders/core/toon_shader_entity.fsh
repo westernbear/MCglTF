@@ -64,7 +64,11 @@ vec3 srgbToLinear(vec3 color) {
 }
 
 float linearEyeDepth(float depth) {
+#ifdef RENDERPEARL_DEPTH_IS_ZERO_TO_ONE
+    float ndc = depth;
+#else
     float ndc = depth * 2.0 - 1.0;
+#endif
     float denominator = ndc * ToonProjectionMatrix[2][3] - ToonProjectionMatrix[2][2];
     float safeDenominator = abs(denominator) < 0.000001
         ? (denominator < 0.0 ? -0.000001 : 0.000001) : denominator;

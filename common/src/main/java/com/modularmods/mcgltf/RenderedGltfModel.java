@@ -208,6 +208,11 @@ public class RenderedGltfModel implements GltfRenderable {
 		private final IdentityHashMap<NodeModel, Matrix4f> nodeTransforms = new IdentityHashMap<>();
 		private final IdentityHashMap<NodeModel, SkinPalette> skinPalettes = new IdentityHashMap<>();
 		private final IdentityHashMap<NodeModel, float[]> morphWeights = new IdentityHashMap<>();
+		private final float[] transformScratch = new float[16];
+		private final float[] matrixScratch = new float[16];
+		private final Matrix4f scratchA = new Matrix4f();
+		private final Matrix4f scratchB = new Matrix4f();
+		private final Matrix4f scratchC = new Matrix4f();
 
 		void clear() {
 			nodeTransforms.clear();
@@ -216,20 +221,24 @@ public class RenderedGltfModel implements GltfRenderable {
 		}
 
 		Matrix4f nodeTransform(NodeModel node) {
-			return nodeTransforms.computeIfAbsent(node, key -> new Matrix4f().set(key.computeGlobalTransform(null)));
+			return nodeTransforms.computeIfAbsent(node,
+				key -> new Matrix4f().set(key.computeGlobalTransform(transformScratch)));
 		}
 
 		SkinPalette skinPalette(NodeModel node, SkinModel skin) {
-			return skinPalettes.computeIfAbsent(node, ignored -> SkinPalette.capture(nodeTransform(node), skin));
+			return skinPalettes.computeIfAbsent(node,
+				ignored -> SkinPalette.capture(nodeTransform(node), skin, this));
 		}
 
 		float[] morphWeights(NodeModel node, MeshModel mesh) {
+			// Live weights (no clone): Primitive.deform clones into its cache when it recomputes,
+			// and Arrays.equals against that clone still detects in-place expression updates.
 			return morphWeights.computeIfAbsent(node, ignored -> {
 				float[] weights = node.getWeights();
 				if (weights == null) {
 					weights = mesh.getWeights();
 				}
-				return weights == null ? EMPTY_FLOATS : weights.clone();
+				return weights == null ? EMPTY_FLOATS : weights;
 			});
 		}
 	}
@@ -256,8 +265,14 @@ public class RenderedGltfModel implements GltfRenderable {
 		private final PreparedMaterial material;
 		private final IdentityHashMap<RenderView, int[]> viewIndices = new IdentityHashMap<>();
 		private DeformedGeometry cachedGeometry;
-		private Matrix4f[] cachedSkinMatrices;
+		private float[] cachedSkinValues;
 		private float[] cachedMorphWeights;
+		private final float[] skinMatrixScratch = new float[16];
+		private final VertexData deformVertexData = new VertexData();
+		private final Vector3f deformTransformed = new Vector3f();
+		private final Vector3f renderEdgeA = new Vector3f();
+		private final Vector3f renderEdgeB = new Vector3f();
+		private final Vector3f renderFaceNormal = new Vector3f();
 
 		private Primitive(NodeModel node, MeshModel mesh, SkinModel skin, int vertexCount, int[] indices,
 			float[] positions, float[] normals, float[] texcoords, float[] backTexcoords, float[] colors,
@@ -528,9 +543,9 @@ public class RenderedGltfModel implements GltfRenderable {
 
 		private void render(PoseStack.Pose pose, VertexConsumer consumer, int packedLight, int packedOverlay,
 			DeformedGeometry geometry, int[] submittedIndices) {
-			Vector3f edgeA = new Vector3f();
-			Vector3f edgeB = new Vector3f();
-			Vector3f faceNormal = new Vector3f();
+			Vector3f edgeA = renderEdgeA;
+			Vector3f edgeB = renderEdgeB;
+			Vector3f faceNormal = renderFaceNormal;
 
 			for (int i = 0; i < submittedIndices.length; i += 3) {
 				int a = submittedIndices[i];
@@ -636,8 +651,8 @@ public class RenderedGltfModel implements GltfRenderable {
 			float[] deformedPositions = new float[vertexCount * 3];
 			float[] deformedNormals = new float[vertexCount * 3];
 			float[] deformedTangents = toonGeometry == null ? null : new float[vertexCount * 4];
-			VertexData vertexData = new VertexData();
-			Vector3f transformed = new Vector3f();
+			VertexData vertexData = deformVertexData;
+			Vector3f transformed = deformTransformed;
 			for (int vertex = 0; vertex < vertexCount; vertex++) {
 				fillVertex(vertex, vertexData, palette, currentMorphWeights, transformed);
 				int offset = vertex * 3;
@@ -657,35 +672,41 @@ public class RenderedGltfModel implements GltfRenderable {
 			}
 
 			cachedMorphWeights = currentMorphWeights.clone();
-			cachedSkinMatrices = copySkinMatrices(palette);
+			cachedSkinValues = copySkinValues(palette);
 			cachedGeometry = new DeformedGeometry(deformedPositions, deformedNormals, deformedTangents);
 			return cachedGeometry;
 		}
 
 		private boolean sameSkinMatrices(SkinPalette palette) {
 			if (palette == null) {
-				return cachedSkinMatrices == null;
+				return cachedSkinValues == null;
 			}
-			if (cachedSkinMatrices == null || cachedSkinMatrices.length != palette.positions().length) {
+			float[] cached = cachedSkinValues;
+			if (cached == null || cached.length != palette.positions().length * 16) {
 				return false;
 			}
-			for (int i = 0; i < cachedSkinMatrices.length; i++) {
-				if (!cachedSkinMatrices[i].equals(palette.positions()[i])) {
-					return false;
+			float[] tmp = skinMatrixScratch;
+			for (int i = 0; i < palette.positions().length; i++) {
+				palette.positions()[i].get(tmp);
+				int offset = i * 16;
+				for (int k = 0; k < 16; k++) {
+					if (tmp[k] != cached[offset + k]) {
+						return false;
+					}
 				}
 			}
 			return true;
 		}
 
-		private static Matrix4f[] copySkinMatrices(SkinPalette palette) {
+		private static float[] copySkinValues(SkinPalette palette) {
 			if (palette == null) {
 				return null;
 			}
-			Matrix4f[] copy = new Matrix4f[palette.positions().length];
-			for (int i = 0; i < copy.length; i++) {
-				copy[i] = new Matrix4f(palette.positions()[i]);
+			float[] values = new float[palette.positions().length * 16];
+			for (int i = 0; i < values.length / 16; i++) {
+				palette.positions()[i].get(values, i * 16);
 			}
-			return copy;
+			return values;
 		}
 
 		private void fillVertex(int vertex, VertexData output, SkinPalette palette, float[] currentMorphWeights,
@@ -881,16 +902,16 @@ public class RenderedGltfModel implements GltfRenderable {
 	}
 
 	private record SkinPalette(Matrix4f[] positions, Matrix3f[] normals) {
-		static SkinPalette capture(Matrix4f nodeTransform, SkinModel skin) {
-			Matrix4f inverseNode = new Matrix4f(nodeTransform).invert();
-			Matrix4f bindShape = new Matrix4f().set(skin.getBindShapeMatrix(null));
+		static SkinPalette capture(Matrix4f nodeTransform, SkinModel skin, FrameSnapshots snapshots) {
+			Matrix4f inverseNode = snapshots.scratchA.set(nodeTransform).invert();
+			Matrix4f bindShape = snapshots.scratchB.set(skin.getBindShapeMatrix(snapshots.matrixScratch));
 			List<NodeModel> jointNodes = skin.getJoints();
 			Matrix4f[] positions = new Matrix4f[jointNodes.size()];
 			Matrix3f[] normals = new Matrix3f[jointNodes.size()];
 			for (int joint = 0; joint < jointNodes.size(); joint++) {
 				Matrix4f matrix = new Matrix4f(inverseNode)
-					.mul(new Matrix4f().set(jointNodes.get(joint).computeGlobalTransform(null)))
-					.mul(new Matrix4f().set(skin.getInverseBindMatrix(joint, null)))
+					.mul(snapshots.nodeTransform(jointNodes.get(joint)))
+					.mul(snapshots.scratchC.set(skin.getInverseBindMatrix(joint, snapshots.matrixScratch)))
 					.mul(bindShape);
 				positions[joint] = matrix;
 				normals[joint] = new Matrix3f(matrix).invert().transpose();

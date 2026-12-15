@@ -101,14 +101,64 @@ public class RenderedGltfModel implements GltfRenderable {
 			}
 			primitives.sort(Comparator.comparingInt(Primitive::sortOrder)
 				.thenComparing(primitive -> primitive.sortOrder() == 0 ? primitive.textureKey() : ""));
-			scenes.add(new RenderedGltfScene(primitives, toonShader));
+			scenes.add(new RenderedGltfScene(primitives, toonShader, boundsOf(primitives)));
 		}
 		this.renderedGltfScenes = List.copyOf(scenes);
+	}
+
+	private static float[] boundsOf(List<Primitive> primitives) {
+		float minX = Float.POSITIVE_INFINITY;
+		float minY = Float.POSITIVE_INFINITY;
+		float minZ = Float.POSITIVE_INFINITY;
+		float maxX = Float.NEGATIVE_INFINITY;
+		float maxY = Float.NEGATIVE_INFINITY;
+		float maxZ = Float.NEGATIVE_INFINITY;
+		for (Primitive primitive : primitives) {
+			float[] bounds = primitive.objectBounds;
+			if (bounds == null) {
+				continue;
+			}
+			minX = Math.min(minX, bounds[0]);
+			minY = Math.min(minY, bounds[1]);
+			minZ = Math.min(minZ, bounds[2]);
+			maxX = Math.max(maxX, bounds[3]);
+			maxY = Math.max(maxY, bounds[4]);
+			maxZ = Math.max(maxZ, bounds[5]);
+		}
+		return minX > maxX ? null : new float[] {minX, minY, minZ, maxX, maxY, maxZ};
+	}
+
+	private static float[] boundsOfPositions(float[] positions) {
+		float minX = Float.POSITIVE_INFINITY;
+		float minY = Float.POSITIVE_INFINITY;
+		float minZ = Float.POSITIVE_INFINITY;
+		float maxX = Float.NEGATIVE_INFINITY;
+		float maxY = Float.NEGATIVE_INFINITY;
+		float maxZ = Float.NEGATIVE_INFINITY;
+		for (int i = 0; i < positions.length; i += 3) {
+			minX = Math.min(minX, positions[i]);
+			minY = Math.min(minY, positions[i + 1]);
+			minZ = Math.min(minZ, positions[i + 2]);
+			maxX = Math.max(maxX, positions[i]);
+			maxY = Math.max(maxY, positions[i + 1]);
+			maxZ = Math.max(maxZ, positions[i + 2]);
+		}
+		return minX > maxX ? null : new float[] {minX, minY, minZ, maxX, maxY, maxZ};
+	}
+
+	public float[] sceneBounds(int sceneIndex) {
+		return renderedGltfScenes.get(sceneIndex).bounds();
 	}
 
 	@Override
 	public void submit(int sceneIndex, PoseStack poseStack, SubmitNodeCollector collector, int packedLight, int packedOverlay) {
 		submit(sceneIndex, poseStack, collector, packedLight, packedOverlay, GltfRenderView.FULL);
+	}
+
+	public void submit(int sceneIndex, PoseStack poseStack, SubmitNodeCollector collector, int packedLight,
+		int packedOverlay, boolean staticPose) {
+		renderedGltfScenes.get(sceneIndex).submit(poseStack, collector, packedLight, packedOverlay, FULL_VIEW,
+			staticPose);
 	}
 
 	@Override
@@ -265,9 +315,12 @@ public class RenderedGltfModel implements GltfRenderable {
 		private final PreparedMaterial material;
 		private final IdentityHashMap<RenderView, int[]> viewIndices = new IdentityHashMap<>();
 		private DeformedGeometry cachedGeometry;
+		private SkinPalette cachedPalette;
 		private float[] cachedSkinValues;
 		private float[] cachedMorphWeights;
 		private final float[] skinMatrixScratch = new float[16];
+		private final float[] objectBounds;
+		private boolean cachedGpuSkinned = false;
 		private final VertexData deformVertexData = new VertexData();
 		private final Vector3f deformTransformed = new Vector3f();
 		private final Vector3f renderEdgeA = new Vector3f();
@@ -309,6 +362,7 @@ public class RenderedGltfModel implements GltfRenderable {
 			this.joints = joints;
 			this.weights = weights;
 			this.material = material;
+			this.objectBounds = boundsOfPositions(positions);
 		}
 
 		static Primitive create(NodeModel node, MeshModel mesh, MeshPrimitiveModel source, TextureRegistry textures,
@@ -361,24 +415,6 @@ public class RenderedGltfModel implements GltfRenderable {
 			}
 
 			SkinData skinData = SkinData.create(attributes, vertexCount, node.getSkinModel());
-			if (toon) {
-				positions = deindex(positions, 3, indices);
-				normals = normals == null ? null : deindex(normals, 3, indices);
-				texcoords = deindex(texcoords, 2, indices);
-				backTexcoords = deindex(backTexcoords, 2, indices);
-				colors = deindex(colors, 4, indices);
-				tangents = tangents == null ? null : deindex(tangents, 4, indices);
-				encodedSmoothNormals = encodedSmoothNormals == null ? null
-					: deindex(encodedSmoothNormals, 3, indices);
-				for (int i = 0; i < targets.size(); i++) {
-					morphPositions[i] = morphPositions[i] == null ? null : deindex(morphPositions[i], 3, indices);
-					morphNormals[i] = morphNormals[i] == null ? null : deindex(morphNormals[i], 3, indices);
-					morphTangents[i] = morphTangents[i] == null ? null : deindex(morphTangents[i], 3, indices);
-				}
-				skinData = skinData.deindex(indices);
-				vertexCount = indices.length;
-				indices = sequentialIndices(vertexCount);
-			}
 			ToonShaderGeometry toonGeometry = toon
 				? ToonShaderGeometry.create(positions, normals, texcoords, indices, tangents, encodedSmoothNormals,
 					morphTangents, material.toonMaterial().requiresMappedTangents(),
@@ -440,22 +476,6 @@ public class RenderedGltfModel implements GltfRenderable {
 			}
 		}
 
-		private static float[] deindex(float[] source, int components, int[] indices) {
-			float[] result = new float[indices.length * components];
-			for (int index = 0; index < indices.length; index++) {
-				System.arraycopy(source, indices[index] * components, result, index * components, components);
-			}
-			return result;
-		}
-
-		private static int[] sequentialIndices(int count) {
-			int[] result = new int[count];
-			for (int i = 0; i < count; i++) {
-				result[i] = i;
-			}
-			return result;
-		}
-
 		static float[] smoothSplitNormals(float[] positions, float[] normals, float smoothNormalCosine) {
 			if (normals == null) {
 				return null;
@@ -501,7 +521,8 @@ public class RenderedGltfModel implements GltfRenderable {
 		}
 
 		void submit(PoseStack poseStack, SubmitNodeCollector collector, int packedLight, int packedOverlay,
-			FrameSnapshots snapshots, boolean shaderModActive, ToonShaderModel.Frame toonFrame, RenderView view) {
+			FrameSnapshots snapshots, boolean shaderModActive, ToonShaderModel.Frame toonFrame, RenderView view,
+			boolean staticPose) {
 			float[] scale = node.getScale();
 			if (scale != null && scale[0] == 0.0F && scale[1] == 0.0F && scale[2] == 0.0F) {
 				return;
@@ -514,7 +535,13 @@ public class RenderedGltfModel implements GltfRenderable {
 			Matrix4f nodeTransform = snapshots.nodeTransform(node);
 			SkinPalette palette = skin == null || influences == 0 ? null : snapshots.skinPalette(node, skin);
 			float[] currentMorphWeights = morphPositions.length == 0 ? EMPTY_FLOATS : snapshots.morphWeights(node, mesh);
-			DeformedGeometry geometry = deform(palette, currentMorphWeights);
+			boolean hasMorphs = anyNonZero(currentMorphWeights);
+			boolean toonPath = shaderModActive && packedOverlay == MTOON_OVERLAY_REQUEST
+				&& material.toonMaterial() != null && toonGeometry != null;
+			boolean gpuSkin = toonPath && palette != null && influences <= 4
+				&& palette.positions().length <= ToonShaderRenderer.MAX_SKIN_JOINTS;
+			DeformedGeometry geometry = deform(palette, currentMorphWeights, gpuSkin, hasMorphs);
+			boolean allowResident = staticPose || (toonPath && !hasMorphs);
 			// ponytail: Iris shader packs can overexpose a full-bright lightmap; use scene light until
 			// the standard submission API exposes an explicit unlit-material flag.
 			int light = material.unlit() && !shaderModActive ? LightCoordsUtil.FULL_BRIGHT : packedLight;
@@ -522,14 +549,17 @@ public class RenderedGltfModel implements GltfRenderable {
 			poseStack.pushPose();
 			poseStack.mulPose(nodeTransform);
 			int overlay = material.overlay(packedOverlay);
-			boolean queueToon = shaderModActive && packedOverlay == MTOON_OVERLAY_REQUEST
-				&& material.toonMaterial() != null && toonGeometry != null && geometry.tangents != null;
+			boolean queueToon = toonPath && geometry.tangents != null;
+			Matrix4f[] skinMatrices = gpuSkin ? palette.positions() : null;
+			Object skinKey = gpuSkin ? palette : null;
 			collector.submitCustomGeometry(poseStack, material.renderType(shaderModActive),
 				(pose, consumer) -> {
 					if (queueToon) {
 						material.toonMaterial().queue(pose, geometry.positions, geometry.normals, geometry.tangents,
 							toonGeometry.smoothNormals(), texcoords, backTexcoords, toonVertexColors, submittedIndices,
-							light, toonFrame);
+							light, toonFrame, geometry, allowResident, skinMatrices, skinKey,
+							gpuSkin ? joints : null, gpuSkin ? weights : null, gpuSkin ? influences : 0,
+							gpuSkin ? palette.positions().length : 0, objectBounds);
 					} else {
 						render(pose, consumer, light, overlay, geometry, submittedIndices);
 					}
@@ -642,19 +672,40 @@ public class RenderedGltfModel implements GltfRenderable {
 			return filterTriangles(indices, hiddenVertices);
 		}
 
-		private DeformedGeometry deform(SkinPalette palette, float[] currentMorphWeights) {
+		private DeformedGeometry deform(SkinPalette palette, float[] currentMorphWeights, boolean gpuSkin,
+			boolean hasMorphs) {
 			if (cachedGeometry != null && Arrays.equals(cachedMorphWeights, currentMorphWeights)
-				&& sameSkinMatrices(palette)) {
+				&& cachedGpuSkinned == gpuSkin
+				&& (gpuSkin || palette == cachedPalette || sameSkinMatrices(palette))) {
 				return cachedGeometry;
 			}
 
+			int[] activeTargets = null;
+			float[] activeWeights = null;
+			if (hasMorphs) {
+				int limit = Math.min(currentMorphWeights.length, morphPositions.length);
+				int[] targetScratch = new int[limit];
+				float[] weightScratch = new float[limit];
+				int active = 0;
+				for (int i = 0; i < limit; i++) {
+					float weight = currentMorphWeights[i];
+					if (weight != 0.0F) {
+						targetScratch[active] = i;
+						weightScratch[active] = weight;
+						active++;
+					}
+				}
+				activeTargets = Arrays.copyOf(targetScratch, active);
+				activeWeights = Arrays.copyOf(weightScratch, active);
+			}
+			SkinPalette deformPalette = gpuSkin ? null : palette;
 			float[] deformedPositions = new float[vertexCount * 3];
 			float[] deformedNormals = new float[vertexCount * 3];
 			float[] deformedTangents = toonGeometry == null ? null : new float[vertexCount * 4];
 			VertexData vertexData = deformVertexData;
 			Vector3f transformed = deformTransformed;
 			for (int vertex = 0; vertex < vertexCount; vertex++) {
-				fillVertex(vertex, vertexData, palette, currentMorphWeights, transformed);
+				fillVertex(vertex, vertexData, deformPalette, activeTargets, activeWeights, transformed);
 				int offset = vertex * 3;
 				deformedPositions[offset] = vertexData.position.x;
 				deformedPositions[offset + 1] = vertexData.position.y;
@@ -672,7 +723,9 @@ public class RenderedGltfModel implements GltfRenderable {
 			}
 
 			cachedMorphWeights = currentMorphWeights.clone();
-			cachedSkinValues = copySkinValues(palette);
+			cachedGpuSkinned = gpuSkin;
+			cachedPalette = gpuSkin ? null : palette;
+			cachedSkinValues = gpuSkin ? null : copySkinValues(palette);
 			cachedGeometry = new DeformedGeometry(deformedPositions, deformedNormals, deformedTangents);
 			return cachedGeometry;
 		}
@@ -709,44 +762,56 @@ public class RenderedGltfModel implements GltfRenderable {
 			return values;
 		}
 
-		private void fillVertex(int vertex, VertexData output, SkinPalette palette, float[] currentMorphWeights,
-			Vector3f transformed) {
+		private static boolean anyNonZero(float[] weights) {
+			for (float weight : weights) {
+				if (weight != 0.0F) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		private void fillVertex(int vertex, VertexData output, SkinPalette palette, int[] activeTargets,
+			float[] activeWeights, Vector3f transformed) {
 			int p = vertex * 3;
 			float x = positions[p];
 			float y = positions[p + 1];
 			float z = positions[p + 2];
 			float nx = normals == null ? 0.0F : normals[p];
-			float ny = normals == null ? 1.0F : normals[p + 1];
+			float ny = normals == null ? 0.0F : normals[p + 1];
 			float nz = normals == null ? 0.0F : normals[p + 2];
+			if (normals == null) {
+				ny = 1.0F;
+			}
 			int tangentOffset = vertex * 4;
 			float tx = toonGeometry == null ? 0.0F : toonGeometry.tangents()[tangentOffset];
 			float ty = toonGeometry == null ? 0.0F : toonGeometry.tangents()[tangentOffset + 1];
 			float tz = toonGeometry == null ? 0.0F : toonGeometry.tangents()[tangentOffset + 2];
 			output.tangentSign = toonGeometry == null ? 1.0F : toonGeometry.tangents()[tangentOffset + 3];
 
-			int targetCount = Math.min(currentMorphWeights.length, morphPositions.length);
-			for (int target = 0; target < targetCount; target++) {
-				float weight = currentMorphWeights[target];
-				if (weight == 0.0F) {
-					continue;
-				}
-				float[] targetPositions = morphPositions[target];
-				if (targetPositions != null) {
-					x += targetPositions[p] * weight;
-					y += targetPositions[p + 1] * weight;
-					z += targetPositions[p + 2] * weight;
-				}
-				float[] targetNormals = morphNormals[target];
-				if (targetNormals != null) {
-					nx += targetNormals[p] * weight;
-					ny += targetNormals[p + 1] * weight;
-					nz += targetNormals[p + 2] * weight;
-				}
-				float[] targetTangents = toonGeometry == null ? null : toonGeometry.morphTangents()[target];
-				if (targetTangents != null) {
-					tx += targetTangents[p] * weight;
-					ty += targetTangents[p + 1] * weight;
-					tz += targetTangents[p + 2] * weight;
+			if (activeTargets != null) {
+				for (int active = 0; active < activeTargets.length; active++) {
+					int target = activeTargets[active];
+					float weight = activeWeights[active];
+					float[] targetPositions = morphPositions[target];
+					if (targetPositions != null) {
+						x += targetPositions[p] * weight;
+						y += targetPositions[p + 1] * weight;
+						z += targetPositions[p + 2] * weight;
+					}
+					float[] targetNormals = morphNormals[target];
+					if (targetNormals != null) {
+						nx += targetNormals[p] * weight;
+						ny += targetNormals[p + 1] * weight;
+						nz += targetNormals[p + 2] * weight;
+					}
+					float[] targetTangents = toonGeometry == null || target >= toonGeometry.morphTangents().length
+						? null : toonGeometry.morphTangents()[target];
+					if (targetTangents != null) {
+						tx += targetTangents[p] * weight;
+						ty += targetTangents[p + 1] * weight;
+						tz += targetTangents[p + 2] * weight;
+					}
 				}
 			}
 
@@ -844,19 +909,6 @@ public class RenderedGltfModel implements GltfRenderable {
 	}
 
 	private record SkinData(int influences, int[] joints, float[] weights) {
-		SkinData deindex(int[] indices) {
-			if (influences == 0) {
-				return this;
-			}
-			int[] expandedJoints = new int[indices.length * influences];
-			float[] expandedWeights = new float[indices.length * influences];
-			for (int index = 0; index < indices.length; index++) {
-				System.arraycopy(joints, indices[index] * influences, expandedJoints, index * influences, influences);
-				System.arraycopy(weights, indices[index] * influences, expandedWeights, index * influences, influences);
-			}
-			return new SkinData(influences, expandedJoints, expandedWeights);
-		}
-
 		static SkinData create(Map<String, AccessorModel> attributes, int vertexCount, SkinModel skin) {
 			if (skin == null || !attributes.containsKey("JOINTS_0") || !attributes.containsKey("WEIGHTS_0")) {
 				return new SkinData(0, new int[0], new float[0]);
@@ -901,22 +953,41 @@ public class RenderedGltfModel implements GltfRenderable {
 		}
 	}
 
-	private record SkinPalette(Matrix4f[] positions, Matrix3f[] normals) {
+	private static final class SkinPalette {
+		private final Matrix4f[] positions;
+		private Matrix3f[] normals;
+
+		private SkinPalette(Matrix4f[] positions) {
+			this.positions = positions;
+		}
+
+		Matrix4f[] positions() {
+			return positions;
+		}
+
+		Matrix3f[] normals() {
+			if (normals == null) {
+				Matrix3f[] computed = new Matrix3f[positions.length];
+				for (int joint = 0; joint < positions.length; joint++) {
+					computed[joint] = new Matrix3f(positions[joint]).invert().transpose();
+				}
+				normals = computed;
+			}
+			return normals;
+		}
+
 		static SkinPalette capture(Matrix4f nodeTransform, SkinModel skin, FrameSnapshots snapshots) {
 			Matrix4f inverseNode = snapshots.scratchA.set(nodeTransform).invert();
 			Matrix4f bindShape = snapshots.scratchB.set(skin.getBindShapeMatrix(snapshots.matrixScratch));
 			List<NodeModel> jointNodes = skin.getJoints();
 			Matrix4f[] positions = new Matrix4f[jointNodes.size()];
-			Matrix3f[] normals = new Matrix3f[jointNodes.size()];
 			for (int joint = 0; joint < jointNodes.size(); joint++) {
-				Matrix4f matrix = new Matrix4f(inverseNode)
+				positions[joint] = new Matrix4f(inverseNode)
 					.mul(snapshots.nodeTransform(jointNodes.get(joint)))
 					.mul(snapshots.scratchC.set(skin.getInverseBindMatrix(joint, snapshots.matrixScratch)))
 					.mul(bindShape);
-				positions[joint] = matrix;
-				normals[joint] = new Matrix3f(matrix).invert().transpose();
 			}
-			return new SkinPalette(positions, normals);
+			return new SkinPalette(positions);
 		}
 	}
 

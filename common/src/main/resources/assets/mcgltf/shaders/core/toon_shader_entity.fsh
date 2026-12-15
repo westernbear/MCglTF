@@ -13,7 +13,6 @@ uniform sampler2D FaceLightMapTexture;
 uniform sampler2D FaceShadowTexture;
 uniform sampler2D RampTexture;
 uniform sampler2D SceneDepth;
-uniform sampler2D ToonDepth;
 
 layout(std140) uniform ToonMaterial {
     vec4 BaseColor;
@@ -35,10 +34,14 @@ layout(std140) uniform ToonMaterial {
     vec4 OutlineWidthParams;
     vec4 FaceParams;
     vec4 Flags;
+};
+
+layout(std140) uniform ToonDraw {
     vec4 Flags2;
     vec4 HeadForward;
     vec4 HeadRight;
     vec4 MainLightDirection;
+    vec4 SkinParams;
     mat4 ToonModelViewMatrix;
     mat4 ToonNormalMatrix;
 };
@@ -56,6 +59,10 @@ layout(location = 5) in vec3 viewNormal;
 layout(location = 6) in vec4 viewTangent;
 
 layout(location = 0) out vec4 fragColor;
+#ifndef TOON_SHADER_OUTLINE
+layout(location = 1) out vec4 fragRim;
+layout(location = 2) out vec4 fragRimParams;
+#endif
 
 vec3 srgbToLinear(vec3 color) {
     vec3 low = color / 12.92;
@@ -82,6 +89,7 @@ float bodyShadow(vec3 normal, vec3 lightDirection, float ao) {
     return mix(shadow, 1.0, step(0.9, ao));
 }
 
+#ifndef TOON_NO_FACE
 float faceShadow(vec2 uv, vec3 lightDirection) {
     vec3 forward = normalize(HeadForward.xyz);
     vec3 right = normalize(HeadRight.xyz);
@@ -110,6 +118,7 @@ float faceShadow(vec2 uv, vec3 lightDirection) {
     float forceLit = texture(FaceShadowTexture, uv).a;
     return mix(shadow, 1.0, forceLit);
 }
+#endif
 
 float materialRow(float encodedMaterial) {
     if (MaterialParams.y >= 0.0) {
@@ -166,21 +175,20 @@ void main() {
     if (!gl_FrontFacing && Flags2.x > 0.5 && Flags.w > 0.5) {
         uv = backTexCoord;
     }
-	vec4 baseSample = texture(BaseTexture, uv);
-	float alpha = OutlineParams.w > 0.5
-		? texture(AlphaTexture, uv).a * BaseColor.a * vertexColor.a : 1.0;
+    vec4 baseSample = texture(BaseTexture, uv);
+#ifdef TOON_NO_ALPHA
+    float alpha = 1.0;
+#else
+    float alpha = OutlineParams.w > 0.5
+        ? texture(AlphaTexture, uv).a * BaseColor.a * vertexColor.a : 1.0;
+#endif
 #ifndef TOON_SHADER_OUTLINE
-	if (alpha < Flags.x) {
-		discard;
-	}
+    if (alpha < Flags.x) {
+        discard;
+    }
 #endif
 
-#ifdef TOON_SHADER_DEPTH_ONLY
-	fragColor = vec4(0.0);
-	return;
-#endif
-
-	vec4 lightMap = texture(LightMapTexture, uv);
+    vec4 lightMap = texture(LightMapTexture, uv);
     float material = materialRow(lightMap.a);
     bool profiled = HeadForward.w > 0.5;
 
@@ -198,45 +206,65 @@ void main() {
     return;
 #endif
 
-	vec3 normal = normalize(viewNormal);
+    vec3 normal = normalize(viewNormal);
+#ifndef TOON_NO_NORMAL
     vec3 tangent = normalize(viewTangent.xyz - normal * dot(normal, viewTangent.xyz));
     vec3 bitangent = normalize(cross(normal, tangent)) * viewTangent.w;
     vec3 mappedNormal = texture(NormalTexture, uv).xyz * 2.0 - 1.0;
     mappedNormal.xy *= MainLightDirection.w;
     normal = normalize(tangent * mappedNormal.x + bitangent * mappedNormal.y + normal * mappedNormal.z);
-	vec3 viewDirection = normalize(-viewPosition);
-	vec3 lightDirection = normalize(MainLightDirection.xyz);
-	bool facePixel = SpecularParams.w > 0.5;
-    float shadow = facePixel
-        ? faceShadow(uv, lightDirection)
+#endif
+    vec3 viewDirection = normalize(-viewPosition);
+    vec3 lightDirection = normalize(MainLightDirection.xyz);
+    bool facePixel = false;
+    float shadow;
+#ifndef TOON_NO_FACE
+    facePixel = SpecularParams.w > 0.5;
+    shadow = facePixel ? faceShadow(uv, lightDirection)
         : bodyShadow(normal, lightDirection, lightMap.g * vertexColor.r);
+#else
+    shadow = bodyShadow(normal, lightDirection, lightMap.g * vertexColor.r);
+#endif
     if (facePixel) {
         shadow = mix(1.0, shadow, FaceParams.x);
     }
 
-	vec3 vertexTint = profiled ? vec3(1.0) : vertexColor.rgb;
-	vec3 albedo = srgbToLinear(baseSample.rgb) * BaseColor.rgb * vertexTint;
-	if (facePixel) {
-		// Official face inputs carry the blush mask in the face light map's blue
-		// channel; only the legacy single-sheet layout had to fall back to the base
-		// texture's alpha, which covers the whole face and cannot localise a blush.
-		float blushMask = FaceParams.w > 0.5 ? baseSample.a : texture(FaceLightMapTexture, uv).b;
-		albedo = mix(albedo, srgbToLinear(BlushColor.rgb), FaceParams.z * blushMask);
-	}
-	vec3 rampColor = shadowColor(shadow, material, 1.0 - Flags2.y);
-	vec3 shadeAlbedo = srgbToLinear(texture(ShadeTexture, uv).rgb) * BaseColor.rgb * vertexTint;
+    vec3 vertexTint = profiled ? vec3(1.0) : vertexColor.rgb;
+    vec3 albedo = srgbToLinear(baseSample.rgb) * BaseColor.rgb * vertexTint;
+    if (facePixel) {
+        // Official face inputs carry the blush mask in the face light map's blue
+        // channel; only the legacy single-sheet layout had to fall back to the base
+        // texture's alpha, which covers the whole face and cannot localise a blush.
+        float blushMask = FaceParams.w > 0.5 ? baseSample.a : texture(FaceLightMapTexture, uv).b;
+        albedo = mix(albedo, srgbToLinear(BlushColor.rgb), FaceParams.z * blushMask);
+    }
+    vec3 rampColor = shadowColor(shadow, material, 1.0 - Flags2.y);
+#if defined(TOON_NO_SHADE)
+    vec3 shaded = albedo * rampColor;
+#else
+    vec3 shadeAlbedo = srgbToLinear(texture(ShadeTexture, uv).rgb) * BaseColor.rgb * vertexTint;
     vec3 shaded = profiled ? albedo * rampColor : mix(shadeAlbedo, albedo, shadow) * rampColor;
+#endif
 
     vec3 halfDirection = normalize(lightDirection + viewDirection);
     float blinnPhong = pow(max(dot(normal, halfDirection), 0.0), max(SpecularParams.x, 0.0001));
+#ifdef TOON_NO_MATCAP
+    vec3 hairNormal = normalize(normal + vec3(0.0, 0.55, 0.0));
+    float hairBlinn = pow(max(dot(hairNormal, halfDirection), 0.0), max(SpecularParams.x, 0.0001));
+    float nonMetalGate = step(1.1, lightMap.b + blinnPhong);
+    if (abs(material - 2.0) < 0.01) {
+        nonMetalGate = smoothstep(1.02, 1.22, lightMap.b + hairBlinn);
+    }
+    vec3 specular = vec3(nonMetalGate * lightMap.r * MaterialParams.z);
+#else
     // Matcap sheets are authored with the highlight upwards under Unity's bottom-up
     // V axis, so the lookup is mirrored to keep metal lit from above here.
     vec3 matcap = srgbToLinear(texture(MatcapTexture, vec2(normal.x, -normal.y) * 0.5 + 0.5).rgb);
-    // Hair locks are sculpted tubes whose normals rotate around the lock axis, so
-    // the plain Blinn gate fires in isolated facets along each strand. For the
-    // hair ramp row, stretch the normal along view Y (the hanging direction of an
-    // upright character's locks) to elongate the lobe along the strands, and soften
-    // the gate so the highlight cannot sparkle per facet.
+    // Hair locks are sculpted tubes whose normals rotate around the lock axis, so the
+    // plain Blinn gate fires in isolated facets along each strand. For the hair ramp
+    // row, stretch the normal along view Y (the hanging direction of an upright
+    // character's locks) to elongate the lobe along the strands, and soften the
+    // gate so the highlight cannot sparkle per facet.
     vec3 hairNormal = normalize(normal + vec3(0.0, 0.55, 0.0));
     float hairBlinn = pow(max(dot(hairNormal, halfDirection), 0.0), max(SpecularParams.x, 0.0001));
     float nonMetalGate = step(1.1, lightMap.b + blinnPhong);
@@ -247,22 +275,32 @@ void main() {
     vec3 metallic = blinnPhong * lightMap.b * albedo * matcap * MaterialParams.w;
     float metalSelector = max(step(0.9, lightMap.r), SpecularParams.z);
     vec3 specular = mix(nonMetallic, metallic, metalSelector);
+#endif
 
-	vec3 emissionSample = srgbToLinear(texture(EmissionTexture, uv).rgb);
-	vec3 emissionMask = emissionSample * EmissionColor.rgb;
-	vec3 emission = albedo * SpecularParams.y
-		* (profiled ? vec3(emissionSample.r) : baseSample.a * emissionMask);
+#ifdef TOON_NO_EMISSION
+    vec3 emission = vec3(0.0);
+#else
+    vec3 emissionSample = srgbToLinear(texture(EmissionTexture, uv).rgb);
+    vec3 emissionMask = emissionSample * EmissionColor.rgb;
+    vec3 emission = albedo * SpecularParams.y
+        * (profiled ? vec3(emissionSample.r) : baseSample.a * emissionMask);
+#endif
 
-	vec2 rimUv = clamp(screenUv + vec2(RimParams.x * normal.x / float(sceneSize.x), 0.0),
-		vec2(0.0), vec2(1.0));
-	float toonEyeDepth = linearEyeDepth(texture(ToonDepth, screenUv).r);
-	float offsetEyeDepth = linearEyeDepth(texture(ToonDepth, rimUv).r);
-	float depthRim = smoothstep(0.0, max(RimParams.y, 0.0001), offsetEyeDepth - toonEyeDepth) * RimParams.z;
+#ifdef TOON_NO_RIM
+    vec3 rimBase = vec3(0.0);
+    vec4 rimParamsOut = vec4(0.0);
+#else
     float fresnel = pow(clamp(1.0 - dot(normal, viewDirection), 0.0, 1.0), max(RimParams.w, 0.0001));
     vec3 rimMask = profiled ? vec3(1.0) : texture(RimTexture, uv).rrr * RimColor.rgb;
-    vec3 rim = albedo * depthRim * fresnel * rimMask;
+    vec3 rimBase = albedo * fresnel * rimMask * RimParams.z;
+    vec4 rimParamsOut = vec4(RimParams.x * normal.x, RimParams.y, 0.0, 0.0);
+#endif
 
     vec3 ambient = mix(lightMapColor.rgb, vec3(1.0), clamp(MaterialParams.x, 0.0, 1.0));
-    vec3 finalColor = shaded * (profiled ? vec3(1.0) : ambient) + specular + rim + emission;
+    vec3 finalColor = shaded * (profiled ? vec3(1.0) : ambient) + specular + emission;
     fragColor = vec4(finalColor * alpha, alpha);
+#ifndef TOON_SHADER_OUTLINE
+    fragRim = vec4(rimBase * alpha, 0.0);
+    fragRimParams = rimParamsOut;
+#endif
 }

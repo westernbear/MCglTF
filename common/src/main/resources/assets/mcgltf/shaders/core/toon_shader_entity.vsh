@@ -13,7 +13,6 @@ layout(location = 6) in uint LineWidth;
 
 uniform sampler2D OutlineWidthTexture;
 uniform sampler2D MinecraftLightmap;
-uniform sampler2D SceneDepth;
 
 layout(std140) uniform ToonMaterial {
     vec4 BaseColor;
@@ -35,13 +34,23 @@ layout(std140) uniform ToonMaterial {
     vec4 OutlineWidthParams;
     vec4 FaceParams;
     vec4 Flags;
+};
+
+layout(std140) uniform ToonDraw {
     vec4 Flags2;
     vec4 HeadForward;
     vec4 HeadRight;
     vec4 MainLightDirection;
+    vec4 SkinParams;
     mat4 ToonModelViewMatrix;
     mat4 ToonNormalMatrix;
 };
+
+layout(std140) uniform ToonSkin {
+    mat4 ToonSkinMatrices[256];
+};
+
+uniform samplerBuffer SkinData;
 
 layout(std140) uniform ToonProjection {
     mat4 ToonProjectionMatrix;
@@ -98,10 +107,53 @@ float outlineWidth(float viewZ) {
 }
 
 void main() {
-    vec3 position = (ToonModelViewMatrix * vec4(Position, 1.0)).xyz;
-    vec3 normal = normalize(mat3(ToonNormalMatrix) * Normal);
+    vec3 localPosition = Position;
+    vec3 localNormal = Normal;
     vec4 sourceTangent = decodeTangent(UV2);
-    vec3 tangentDirection = mat3(ToonModelViewMatrix) * sourceTangent.xyz;
+    vec3 localTangent = sourceTangent.xyz;
+    if (SkinParams.w > 0.5) {
+        int vertexIndex = int(gl_VertexIndex - int(SkinParams.x + 0.5));
+        int vertexCount = int(SkinParams.y + 0.5);
+        int jointCount = int(SkinParams.z + 0.5);
+        if (vertexIndex >= 0 && vertexIndex < vertexCount) {
+            vec4 joints = texelFetch(SkinData, vertexIndex * 2).xyzw;
+            vec4 weights = texelFetch(SkinData, vertexIndex * 2 + 1).xyzw;
+            vec3 skinnedPosition = vec3(0.0);
+            vec3 skinnedNormal = vec3(0.0);
+            vec3 skinnedTangent = vec3(0.0);
+            float totalWeight = 0.0;
+            for (int i = 0; i < 4; i++) {
+                float weight = weights[i];
+                int joint = int(joints[i] + 0.5);
+                if (weight > 0.0 && joint >= 0 && joint < jointCount) {
+                    mat4 matrix = ToonSkinMatrices[joint];
+                    skinnedPosition += weight * (matrix * vec4(localPosition, 1.0)).xyz;
+                    mat3 normalMatrix = transpose(inverse(mat3(matrix)));
+                    skinnedNormal += weight * (normalMatrix * localNormal);
+                    skinnedTangent += weight * (mat3(matrix) * localTangent);
+                    totalWeight += weight;
+                }
+            }
+            if (totalWeight > 0.000001) {
+                localPosition = skinnedPosition / totalWeight;
+                localNormal = skinnedNormal / totalWeight;
+                localTangent = skinnedTangent / totalWeight;
+            }
+        }
+    }
+    if (dot(localNormal, localNormal) > 0.000000000001) {
+        localNormal = normalize(localNormal);
+    }
+    if (dot(localTangent, localTangent) > 0.000000000001) {
+        localTangent -= localNormal * dot(localTangent, localNormal);
+        if (dot(localTangent, localTangent) > 0.000000000001) {
+            localTangent = normalize(localTangent);
+        }
+    }
+
+    vec3 position = (ToonModelViewMatrix * vec4(localPosition, 1.0)).xyz;
+    vec3 normal = normalize(mat3(ToonNormalMatrix) * localNormal);
+    vec3 tangentDirection = mat3(ToonModelViewMatrix) * localTangent;
     tangentDirection -= normal * dot(normal, tangentDirection);
     if (dot(tangentDirection, tangentDirection) <= 0.000000000001) {
         tangentDirection = abs(normal.x) < abs(normal.z)
@@ -143,7 +195,11 @@ void main() {
     gl_Position.xy += ScreenOffset.xy * gl_Position.w;
 #endif
     vertexColor = Color;
+#ifdef TOON_NO_VERTEX_LIGHTMAP
+    lightMapColor = vec4(0.0);
+#else
     lightMapColor = sample_lightmap(MinecraftLightmap, ivec2(round(Flags2.zw)));
+#endif
     texCoord0 = UV0;
     backTexCoord = vec2(UV1) / 32767.0;
     viewPosition = position;

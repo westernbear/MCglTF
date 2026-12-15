@@ -11,13 +11,20 @@ public final class RenderedGltfScene {
 
 	private final List<RenderedGltfModel.Primitive> primitives;
 	private final ToonShaderModel toonShader;
+	private final float[] bounds;
 	private final RenderedGltfModel.FrameSnapshots frameSnapshots = new RenderedGltfModel.FrameSnapshots();
 	private long snapshotFrameTime = Long.MIN_VALUE;
 	private boolean shaderModActive;
+	private boolean lastStatic;
 
-	RenderedGltfScene(List<RenderedGltfModel.Primitive> primitives, ToonShaderModel toonShader) {
+	RenderedGltfScene(List<RenderedGltfModel.Primitive> primitives, ToonShaderModel toonShader, float[] bounds) {
 		this.primitives = List.copyOf(primitives);
 		this.toonShader = toonShader;
+		this.bounds = bounds;
+	}
+
+	public float[] bounds() {
+		return bounds;
 	}
 
 	public void submit(PoseStack poseStack, SubmitNodeCollector collector, int packedLight, int packedOverlay) {
@@ -26,19 +33,29 @@ public final class RenderedGltfScene {
 
 	public void submit(PoseStack poseStack, SubmitNodeCollector collector, int packedLight, int packedOverlay,
 		RenderedGltfModel.RenderView view) {
+		submit(poseStack, collector, packedLight, packedOverlay, view, false);
+	}
+
+	public void submit(PoseStack poseStack, SubmitNodeCollector collector, int packedLight, int packedOverlay,
+		RenderedGltfModel.RenderView view, boolean staticPose) {
 		long frameTime = Minecraft.getInstance().getFrameTimeNs();
 		if (frameTime != snapshotFrameTime) {
 			// ponytail: one shared model pose is snapshotted per Minecraft frame; use separate
 			// rendered models if their glTF node state must differ within the same frame.
 			snapshotFrameTime = frameTime;
-			frameSnapshots.clear();
+			// A placed avatar stays in its rest pose, so its node transforms and skin palettes
+			// are reused across frames instead of rebuilt per frame.
+			if (!staticPose || !lastStatic) {
+				frameSnapshots.clear();
+			}
+			lastStatic = staticPose;
 			shaderModActive = MCglTFImpl.getInstance().isShaderModActive();
 		}
 		ToonShaderModel.Frame toonFrame = shaderModActive && packedOverlay == RenderedGltfModel.MTOON_OVERLAY_REQUEST
 			? toonShader.frame(poseStack, frameSnapshots) : null;
 		for (RenderedGltfModel.Primitive primitive : primitives) {
 			primitive.submit(poseStack, collector, packedLight, packedOverlay, frameSnapshots, shaderModActive,
-				toonFrame, view);
+				toonFrame, view, staticPose);
 		}
 	}
 

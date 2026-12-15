@@ -10,6 +10,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
@@ -24,9 +25,13 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
 final class ToonShaderPostProcess {
-	private static final int BLOOM_LEVELS = 4;
+	private static final int BLOOM_LEVELS = 2;
 	private static final int COLOR_USAGE = GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT;
+	static final GpuFormat RIM_FORMAT = GpuFormat.RGBA16_FLOAT;
+	static final GpuFormat RIM_PARAMS_FORMAT = GpuFormat.RG16_FLOAT;
+	static final GpuFormat RIM_MASK_FORMAT = GpuFormat.RG16_FLOAT;
 	static final Vector4f CLEAR = new Vector4f(0.0F, 0.0F, 0.0F, 0.0F);
+	static final Vector4f RIM_CLEAR = new Vector4f(0.0F, 0.0F, 0.0F, 0.0F);
 	private static final BindGroupLayout SOURCE_LAYOUT = BindGroupLayout.builder()
 		.withUniform("ToonSource", UniformType.COMBINED_IMAGE_SAMPLER)
 		.build();
@@ -37,8 +42,6 @@ final class ToonShaderPostProcess {
 	private static final BindGroupLayout UPSAMPLE_LAYOUT = BindGroupLayout.builder()
 		.withUniform("BloomA", UniformType.COMBINED_IMAGE_SAMPLER)
 		.withUniform("BloomB", UniformType.COMBINED_IMAGE_SAMPLER)
-		.withUniform("BloomC", UniformType.COMBINED_IMAGE_SAMPLER)
-		.withUniform("BloomD", UniformType.COMBINED_IMAGE_SAMPLER)
 		.build();
 	private static final BindGroupLayout RESOLVE_LAYOUT = BindGroupLayout.builder()
 		.withUniform("ToonHdr", UniformType.COMBINED_IMAGE_SAMPLER)
@@ -65,10 +68,15 @@ final class ToonShaderPostProcess {
 
 	private static GpuTexture toonHdr;
 	private static GpuTextureView toonHdrView;
+	private static GpuFormat toonHdrFormat;
 	private static GpuTexture toonDepth;
 	private static GpuTextureView toonDepthView;
-	private static GpuTexture toonDepthSnapshot;
-	private static GpuTextureView toonDepthSnapshotView;
+	private static GpuTexture toonRim;
+	private static GpuTextureView toonRimView;
+	private static GpuTexture toonRimParams;
+	private static GpuTextureView toonRimParamsView;
+	private static GpuTexture toonRimMask;
+	private static GpuTextureView toonRimMaskView;
 	private static final GpuTexture[] bloomA = new GpuTexture[BLOOM_LEVELS];
 	private static final GpuTextureView[] bloomAViews = new GpuTextureView[BLOOM_LEVELS];
 	private static final GpuTexture[] bloomB = new GpuTexture[BLOOM_LEVELS];
@@ -79,7 +87,11 @@ final class ToonShaderPostProcess {
 	private ToonShaderPostProcess() {
 	}
 
-	static boolean prepare(RenderTarget target, RenderPipeline... toonPipelines) {
+	static GpuFormat hdrFormat() {
+		return ToonShader.isBloomEnabled() ? GpuFormat.RGBA16_FLOAT : GpuFormat.RGBA8_UNORM;
+	}
+
+	static boolean prepare(RenderTarget target) {
 		GpuTexture color = target.getColorTexture();
 		GpuTexture depth = target.getDepthTexture();
 		if (color == null || depth == null || color.getFormat() != GpuFormat.RGBA8_UNORM
@@ -92,8 +104,11 @@ final class ToonShaderPostProcess {
 		if (color == failedColor && depth == failedDepth) {
 			return false;
 		}
-		if (toonHdr != null && toonDepth != null && toonDepthSnapshot != null
-			&& toonHdrView != null && toonDepthView != null && toonDepthSnapshotView != null
+		GpuFormat desiredFormat = hdrFormat();
+		if (toonHdr != null && toonDepth != null && toonRim != null && toonRimParams != null
+			&& toonRimMask != null && toonHdrView != null && toonDepthView != null && toonRimView != null
+			&& toonRimParamsView != null && toonRimMaskView != null
+			&& toonHdrFormat == desiredFormat
 			&& toonHdr.getWidth(0) == target.width && toonHdr.getHeight(0) == target.height
 			&& toonDepth.getFormat() == depth.getFormat()) {
 			return true;
@@ -104,25 +119,26 @@ final class ToonShaderPostProcess {
 				// Compiles on demand through the fallback pipeline cache; throws when the shader is invalid.
 				RenderSystem.getCompiledPipeline(pipeline);
 			}
-			for (RenderPipeline pipeline : toonPipelines) {
-				RenderSystem.getCompiledPipeline(pipeline);
-			}
-			toonHdr = texture("MCglTF ToonShader HDR", target.width, target.height);
+			toonHdrFormat = desiredFormat;
+			toonHdr = texture("MCglTF ToonShader HDR", desiredFormat, target.width, target.height);
 			toonHdrView = RenderSystem.getDevice().createTextureView(toonHdr);
 			toonDepth = RenderSystem.getDevice().createTexture("MCglTF ToonShader depth",
-				GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_COPY_SRC,
+				GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING,
 				depth.getFormat(), target.width, target.height, 1, 1);
 			toonDepthView = RenderSystem.getDevice().createTextureView(toonDepth);
-			toonDepthSnapshot = RenderSystem.getDevice().createTexture("MCglTF ToonShader sampled depth",
-				GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_DST,
-				depth.getFormat(), target.width, target.height, 1, 1);
-			toonDepthSnapshotView = RenderSystem.getDevice().createTextureView(toonDepthSnapshot);
-			int width = Math.max(1, Math.round(target.width * 0.5F));
-			int height = Math.max(1, Math.round(target.height * 0.5F));
+			toonRim = texture("MCglTF ToonShader rim", RIM_FORMAT, target.width, target.height);
+			toonRimView = RenderSystem.getDevice().createTextureView(toonRim);
+			toonRimParams = texture("MCglTF ToonShader rim params", RIM_PARAMS_FORMAT, target.width, target.height);
+			toonRimParamsView = RenderSystem.getDevice().createTextureView(toonRimParams);
+			toonRimMask = texture("MCglTF ToonShader rim mask", RIM_MASK_FORMAT,
+				Math.max(1, (target.width + 1) / 2), Math.max(1, (target.height + 1) / 2));
+			toonRimMaskView = RenderSystem.getDevice().createTextureView(toonRimMask);
+			int width = Math.max(1, Math.round(target.width / 8.0F));
+			int height = Math.max(1, Math.round(target.height / 8.0F));
 			for (int i = 0; i < BLOOM_LEVELS; i++) {
-				bloomA[i] = texture("MCglTF ToonShader bloom A" + i, width, height);
+				bloomA[i] = texture("MCglTF ToonShader bloom A" + i, GpuFormat.RGBA16_FLOAT, width, height);
 				bloomAViews[i] = RenderSystem.getDevice().createTextureView(bloomA[i]);
-				bloomB[i] = texture("MCglTF ToonShader bloom B" + i, width, height);
+				bloomB[i] = texture("MCglTF ToonShader bloom B" + i, GpuFormat.RGBA16_FLOAT, width, height);
 				bloomBViews[i] = RenderSystem.getDevice().createTextureView(bloomB[i]);
 				width = Math.max(1, width / 2);
 				height = Math.max(1, height / 2);
@@ -147,19 +163,38 @@ final class ToonShaderPostProcess {
 		return toonDepthView;
 	}
 
-	static GpuTextureView sampledDepthView() {
-		return toonDepthSnapshotView;
+	static GpuTextureView rimView() {
+		return toonRimView;
 	}
 
-	static void snapshotDepth(CommandEncoder encoder) {
-		encoder.copyTextureToTexture(toonDepth, toonDepthSnapshot, 0, 0, 0, 0, 0,
-			toonDepth.getWidth(0), toonDepth.getHeight(0));
+	static GpuTextureView rimParamsView() {
+		return toonRimParamsView;
 	}
 
-	static void apply(CommandEncoder encoder, RenderTarget target) {
+	static GpuTextureView rimMaskView() {
+		return toonRimMaskView;
+	}
+
+	static RenderPassDescriptor basePassDescriptor(String label) {
+		return RenderPassDescriptor.builder(() -> label)
+			.withColorAttachment(toonHdrView, Optional.of(CLEAR))
+			.withColorAttachment(toonRimView, Optional.of(RIM_CLEAR))
+			.withColorAttachment(toonRimParamsView, Optional.of(RIM_CLEAR))
+			.withDepthAttachment(toonDepthView, OptionalDouble.of(0.0D))
+			.build();
+	}
+
+	static RenderPassDescriptor outlinePassDescriptor() {
+		return RenderPassDescriptor.builder(() -> "MCglTF ToonShader outline pass")
+			.withColorAttachment(toonHdrView, Optional.empty())
+			.withDepthAttachment(toonDepthView, OptionalDouble.empty())
+			.build();
+	}
+
+	static void apply(CommandEncoder encoder, RenderTarget target, int[] bounds) {
 		GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
 		if (!ToonShader.isBloomEnabled()) {
-			compositePass(encoder, target, "post resolve without bloom", RESOLVE_WITHOUT_BLOOM, linear);
+			compositePass(encoder, target, bounds, "post resolve without bloom", RESOLVE_WITHOUT_BLOOM, linear);
 			return;
 		}
 		sourcePass(encoder, "prefilter", bloomAViews[0], PREFILTER, toonHdrView, linear);
@@ -176,22 +211,34 @@ final class ToonShaderPostProcess {
 			RenderSystem.bindDefaultUniforms(pass);
 			pass.setUniform("BloomA", bloomAViews[0], linear);
 			pass.setUniform("BloomB", bloomAViews[1], linear);
-			pass.setUniform("BloomC", bloomAViews[2], linear);
-			pass.setUniform("BloomD", bloomAViews[3], linear);
 			pass.draw(3, 1, 0, 0);
 		}
-		compositePass(encoder, target, "post resolve", RESOLVE, linear);
+		compositePass(encoder, target, bounds, "post resolve", RESOLVE, linear);
 	}
 
-	private static void compositePass(CommandEncoder encoder, RenderTarget target, String name,
+	private static void compositePass(CommandEncoder encoder, RenderTarget target, int[] bounds, String name,
 		RenderPipeline pipeline, GpuSampler sampler) {
 		try (RenderPass pass = encoder.createRenderPass(() -> "MCglTF ToonShader " + name,
 			target.getColorTextureView(), Optional.empty())) {
+			applyScissor(pass, bounds);
 			pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
 			RenderSystem.bindDefaultUniforms(pass);
 			pass.setUniform("ToonHdr", toonHdrView, sampler);
 			pass.setUniform("BloomTexture", bloomBViews[0], sampler);
 			pass.draw(3, 1, 0, 0);
+		}
+	}
+
+	private static void applyScissor(RenderPass pass, int[] bounds) {
+		if (bounds == null || bounds.length != 4) {
+			return;
+		}
+		int x = Math.max(0, bounds[0]);
+		int y = Math.max(0, bounds[1]);
+		int width = bounds[2] - x;
+		int height = bounds[3] - y;
+		if (width > 0 && height > 0) {
+			pass.enableScissor(x, y, width, height);
 		}
 	}
 
@@ -206,14 +253,23 @@ final class ToonShaderPostProcess {
 		toonHdrView = null;
 		close(toonHdr);
 		toonHdr = null;
+		toonHdrFormat = null;
 		close(toonDepthView);
 		toonDepthView = null;
 		close(toonDepth);
 		toonDepth = null;
-		close(toonDepthSnapshotView);
-		toonDepthSnapshotView = null;
-		close(toonDepthSnapshot);
-		toonDepthSnapshot = null;
+		close(toonRimView);
+		toonRimView = null;
+		close(toonRim);
+		toonRim = null;
+		close(toonRimParamsView);
+		toonRimParamsView = null;
+		close(toonRimParams);
+		toonRimParams = null;
+		close(toonRimMaskView);
+		toonRimMaskView = null;
+		close(toonRimMask);
+		toonRimMask = null;
 		for (int i = 0; i < BLOOM_LEVELS; i++) {
 			close(bloomAViews[i]);
 			bloomAViews[i] = null;
@@ -249,8 +305,8 @@ final class ToonShaderPostProcess {
 		}
 	}
 
-	private static GpuTexture texture(String name, int width, int height) {
-		return RenderSystem.getDevice().createTexture(name, COLOR_USAGE, GpuFormat.RGBA16_FLOAT,
+	private static GpuTexture texture(String name, GpuFormat format, int width, int height) {
+		return RenderSystem.getDevice().createTexture(name, COLOR_USAGE, format,
 			width, height, 1, 1);
 	}
 

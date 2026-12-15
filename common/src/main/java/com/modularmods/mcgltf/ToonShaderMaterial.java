@@ -1,5 +1,6 @@
 package com.modularmods.mcgltf;
 
+import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -108,7 +109,7 @@ final class ToonShaderMaterial {
 			override != null && override.outlineVertexAlpha(), override != null && override.backUv(),
 			override != null && override.directionalFaceSdf(), legacyFaceInputs,
 			inputs.alphaMode != AlphaMode.OPAQUE,
-			inputs.alphaMode == AlphaMode.BLEND, inputs.doubleSided, override != null), mappedNormal);
+			inputs.alphaMode == AlphaMode.BLEND, inputs.doubleSided, override != null, mappedNormal), mappedNormal);
 	}
 
 	boolean requiresMappedTangents() {
@@ -117,9 +118,12 @@ final class ToonShaderMaterial {
 
 	void queue(PoseStack.Pose pose, float[] positions, float[] normals, float[] tangents, float[] smoothNormals,
 		float[] texcoords, float[] backTexcoords, int[] vertexColors, int[] indices, int packedLight,
-		ToonShaderModel.Frame frame) {
+		ToonShaderModel.Frame frame, Object geometryKey, boolean allowResident, Matrix4f[] skinMatrices,
+		Object skinKey, int[] skinJoints, float[] skinWeights, int skinInfluences, int skinJointCount,
+		float[] objectBounds) {
 		ToonShaderRenderer.queue(pose, positions, normals, tangents, smoothNormals, texcoords, backTexcoords,
-			vertexColors, indices, packedLight, material, frame);
+			vertexColors, indices, packedLight, material, frame, geometryKey, allowResident, skinMatrices, skinKey,
+			skinJoints, skinWeights, skinInfluences, skinJointCount, objectBounds);
 	}
 
 	private static float value(float value, float fallback) {

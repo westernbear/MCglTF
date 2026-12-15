@@ -539,7 +539,7 @@ public class RenderedGltfModel implements GltfRenderable {
 			boolean toonPath = shaderModActive && packedOverlay == MTOON_OVERLAY_REQUEST
 				&& material.toonMaterial() != null && toonGeometry != null;
 			boolean gpuSkin = toonPath && palette != null && influences <= 4
-				&& palette.positions().length <= ToonShaderRenderer.MAX_SKIN_JOINTS;
+				&& palette.positions().length <= ToonShaderGeometry.MAX_SKIN_JOINTS;
 			DeformedGeometry geometry = deform(palette, currentMorphWeights, gpuSkin, hasMorphs);
 			boolean allowResident = staticPose || (toonPath && !hasMorphs);
 			// ponytail: Iris shader packs can overexpose a full-bright lightmap; use scene light until

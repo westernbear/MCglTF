@@ -60,7 +60,7 @@ import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.Identifier;
 
 final class ToonShaderRenderer {
-	static final int MAX_SKIN_JOINTS = 256;
+	private static final int MAX_SKIN_JOINTS = ToonShaderGeometry.MAX_SKIN_JOINTS;
 	private static final int MATERIAL_UBO_SIZE = new Std140SizeCalculator()
 		.putVec4().putVec4().putVec4().putVec4().putVec4().putVec4()
 		.putVec4().putVec4().putVec4().putVec4().putVec4().putVec4()

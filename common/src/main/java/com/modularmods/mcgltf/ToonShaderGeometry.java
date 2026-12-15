@@ -6,6 +6,7 @@ import com.jme3.util.mikktspace.MikkTSpaceContext;
 import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
 
 record ToonShaderGeometry(float[] tangents, float[] smoothNormals, float[][] morphTangents) {
+	static final int MAX_SKIN_JOINTS = 256;
 	static ToonShaderGeometry create(float[] positions, float[] normals, float[] texcoords, int[] indices,
 		float[] sourceTangents, float[] encodedSmoothNormals, float[][] morphTangents,
 		boolean requiresMappedTangents, boolean allowGeneratedSmoothNormals, float smoothNormalCosine) {

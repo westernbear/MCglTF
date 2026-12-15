@@ -27,8 +27,11 @@ class ToonShaderResourceTest {
 		try (var stream = getClass().getResourceAsStream(
 			"/assets/mcgltf/shaders/core/toon_shader_entity.vsh")) {
 			String shader = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-			assertTrue(shader.contains("ToonModelViewMatrix * vec4(Position, 1.0)"));
-			assertTrue(shader.contains("mat3(ToonNormalMatrix) * Normal"));
+			assertTrue(shader.contains("ToonModelViewMatrix * vec4(localPosition, 1.0)"));
+			assertTrue(shader.contains("mat3(ToonNormalMatrix) * localNormal"));
+			assertTrue(shader.contains("SkinData"));
+			assertTrue(shader.contains("ToonSkinMatrices"));
+			assertTrue(shader.contains("transpose(inverse(mat3(matrix)))"));
 				assertTrue(shader.contains("decodeTangent(UV2)"));
 				assertTrue(shader.contains("decodeSmoothNormal(LineWidth)"));
 				assertTrue(shader.contains("tangentDirection * tangentSmoothNormal.x"));
@@ -64,11 +67,16 @@ class ToonShaderResourceTest {
 				assertTrue(shader.contains("color = srgbToLinear(color);"));
 				assertTrue(shader.contains("srgbToLinear(BlushColor.rgb)"));
 				assertTrue(shader.contains("profiled ? vec3(emissionSample.r) : baseSample.a * emissionMask"));
-			assertTrue(shader.contains("#ifdef TOON_SHADER_DEPTH_ONLY"));
+			assertFalse(shader.contains("TOON_SHADER_DEPTH_ONLY"));
 			assertTrue(shader.contains("profiled ? albedo * rampColor"));
-				assertTrue(shader.contains("offsetEyeDepth - toonEyeDepth"));
 			assertTrue(shader.contains("vec4(finalColor * alpha, alpha)"));
 			assertFalse(shader.contains("SceneColor"));
+			String rimMask = resource("toon_rim_mask.fsh");
+			assertTrue(rimMask.contains("offsetDepth - center"));
+			assertTrue(rimMask.contains("linearEyeDepth"));
+			String rimComposite = resource("toon_rim_composite.fsh");
+			assertTrue(rimComposite.contains("ToonRimMask"));
+			assertTrue(rimComposite.contains("rim.rgb * mask"));
 		}
 	}
 
@@ -83,8 +91,10 @@ class ToonShaderResourceTest {
 		assertTrue(prefilter.contains("color.rgb / coverage"));
 		assertTrue(prefilter.contains("max(straight - vec3(1.0), vec3(0.0)) * coverage"));
 		String upsample = resource("toon_bloom_upsample.fsh");
-		assertTrue(upsample.contains("* 0.1"));
-		assertTrue(upsample.contains("* 0.4"));
+		assertTrue(upsample.contains("* 0.35"));
+		assertTrue(upsample.contains("* 0.65"));
+		assertFalse(upsample.contains("BloomC"));
+		assertFalse(upsample.contains("BloomD"));
 		String resolve = resource("toon_post_resolve.fsh");
 			assertTrue(resolve.contains("* 1.5"));
 			assertTrue(resolve.contains("#ifdef TOON_NO_BLOOM"));
@@ -112,9 +122,9 @@ class ToonShaderResourceTest {
 		assertFalse(renderer.contains("copyTextureToTexture(target.getDepthTexture()"));
 		assertFalse(renderer.contains("copyTextureToTexture(target.getColorTexture()"));
 		assertTrue(renderer.contains("ToonShaderPostProcess.depthView()"));
-		assertTrue(renderer.contains("OptionalDouble.of(0.0D)"));
 		String postProcess = Files.readString(Path.of(
 			"src/main/java/com/modularmods/mcgltf/ToonShaderPostProcess.java"));
+			assertTrue(postProcess.contains("OptionalDouble.of(0.0D)"));
 			assertTrue(postProcess.contains("BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA"));
 			assertTrue(postProcess.contains("if (!ToonShader.isBloomEnabled())"));
 			assertFalse(postProcess.contains("BLOOM_COMPOSITE"));
@@ -122,7 +132,9 @@ class ToonShaderResourceTest {
 			assertTrue(postProcess.contains("new Vector4f(0.0F, 0.0F, 0.0F, 0.0F)"));
 			assertFalse(postProcess.contains("destination, Optional.of(CLEAR)"));
 			assertFalse(postProcess.contains("SceneColor"));
-				assertTrue(postProcess.contains("copyTextureToTexture(toonDepth, toonDepthSnapshot"));
+			assertFalse(postProcess.contains("toonDepthSnapshot"));
+			assertFalse(postProcess.contains("copyTextureToTexture(toonDepth"));
+			assertTrue(postProcess.contains("RIM_MASK_FORMAT"));
 			assertTrue(postProcess.contains("target.getColorTextureView(), Optional.empty()"));
 			assertTrue(postProcess.contains("GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_COLOR, true"));
 		assertTrue(renderer.contains("target.getColorTexture() == failedColorTarget"));
@@ -147,7 +159,7 @@ class ToonShaderResourceTest {
 		String model = Files.readString(Path.of(
 			"src/main/java/com/modularmods/mcgltf/RenderedGltfModel.java"));
 		assertTrue(model.contains("if (queueToon) {"));
-		assertTrue(model.contains("} else {\n\t\t\t\t\t\trender(pose, consumer, light, overlay, geometry, submittedIndices);"));
+		assertTrue(model.contains("render(pose, consumer, light, overlay, geometry, submittedIndices);"));
 	}
 
 	private static void assertDirection(Vector3f direction, float x, float y) {

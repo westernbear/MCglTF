@@ -69,7 +69,7 @@ final class ToonShaderRenderer {
 	private static final int DRAW_UBO_SIZE = new Std140SizeCalculator()
 		.putVec4().putVec4().putVec4().putVec4().putVec4().putMat4f().putMat4f().get();
 	private static final int SKIN_UBO_SIZE = MAX_SKIN_JOINTS * 64;
-	private static final int PROJECTION_UBO_SIZE = new Std140SizeCalculator().putMat4f().get();
+	private static final int PROJECTION_UBO_SIZE = new Std140SizeCalculator().putMat4f().putVec4().get();
 	private static final Matrix4f ZERO_MATRIX = new Matrix4f().zero();
 	private static final VertexFormat VERTEX_FORMAT = VertexFormat.builder(0)
 		.addAttribute("Position", GpuFormat.RGB32_FLOAT)
@@ -465,7 +465,10 @@ final class ToonShaderRenderer {
 				GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
 				GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
 				GpuTextureView sceneDepthView = target.getDepthTextureView();
-				var projectionUniform = PROJECTION_UNIFORMS.writeData(new ProjectionUniform(PROJECTION));
+				float viewportWidth = Math.max(1.0F, target.width);
+				float viewportHeight = Math.max(1.0F, target.height);
+				var projectionUniform = PROJECTION_UNIFORMS.writeData(new ProjectionUniform(PROJECTION,
+					new Vector4f(viewportWidth, viewportHeight, 1.0F / viewportWidth, 1.0F / viewportHeight)));
 				GpuTextureView lightmapView = minecraft.gameRenderer.levelLightmap();
 				try (RenderPass pass = encoder.createRenderPass(
 					ToonShaderPostProcess.basePassDescriptor("MCglTF ToonShader base pass"))) {
@@ -727,7 +730,10 @@ final class ToonShaderRenderer {
 			flags &= FLAG_NO_VERTEX_LIGHTMAP;
 		}
 		boolean hdr8 = ToonShaderPostProcess.hdrFormat() == GpuFormat.RGBA8_UNORM;
-		PipelineKey key = new PipelineKey(outline, !doubleSided, writeDepth, blend, hdr8, flags);
+		// The outline pass draws the inverted hull's back faces and discards the
+		// front faces in the fragment shader, so it must not back-face cull.
+		boolean cull = !outline && !doubleSided;
+		PipelineKey key = new PipelineKey(outline, cull, writeDepth, blend, hdr8, flags);
 		RenderPipeline pipeline = PIPELINES.get(key);
 		if (pipeline == null) {
 			pipeline = buildPipeline(key);
@@ -1045,10 +1051,11 @@ final class ToonShaderRenderer {
 		}
 	}
 
-	private record ProjectionUniform(Matrix4f projection) implements DynamicGpuDataStorage.DynamicGpuData {
+	private record ProjectionUniform(Matrix4f projection, Vector4f viewport)
+		implements DynamicGpuDataStorage.DynamicGpuData {
 		@Override
 		public void write(ByteBuffer buffer) {
-			Std140Builder.intoBuffer(buffer).putMat4f(projection);
+			Std140Builder.intoBuffer(buffer).putMat4f(projection).putVec4(viewport);
 		}
 	}
 }

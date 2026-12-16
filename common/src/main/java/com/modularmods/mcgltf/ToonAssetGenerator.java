@@ -127,6 +127,7 @@ public final class ToonAssetGenerator {
 				entry.put("faceShadow", faceShadow);
 				entry.put("blushIntensity", 0.30);
 				entry.put("faceShadowStrength", 1.0);
+				entry.put("faceShadowOffset", -0.15);
 			} else if (category == Category.METAL) {
 				entry.put("matcapTexture", matcap);
 				entry.put("metallic", true);

@@ -1,0 +1,1 @@
+MCglTF is a client-side library that loads glTF, GLB and VRM models through Minecraft's own render pipeline on Fabric and NeoForge — with skinning, morph targets, MToon shading and Iris-compatible passes for avatar and custom-model mods.

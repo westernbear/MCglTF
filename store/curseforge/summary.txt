@@ -1,0 +1,1 @@
+Client-side glTF/GLB/VRM loader for Minecraft 26.3 (Fabric & NeoForge).

@@ -35,11 +35,14 @@ class ToonShaderResourceTest {
 				assertTrue(shader.contains("decodeTangent(UV2)"));
 				assertTrue(shader.contains("decodeSmoothNormal(LineWidth)"));
 				assertTrue(shader.contains("tangentDirection * tangentSmoothNormal.x"));
-				assertTrue(shader.contains("viewNormal = normal;"));
+				assertTrue(shader.contains("vec3 smoothNormal = tangentDirection * tangentSmoothNormal.x"));
+				assertTrue(shader.contains("viewNormal = smoothNormal;"));
 				assertTrue(shader.contains("outlineLength <= 0.0001"));
-				assertTrue(shader.contains("outlineWidth(position.z) * vec3(outlineNormal.xy, 0.0)"));
-				assertTrue(shader.contains("if (Flags.y > 0.5 && HeadForward.w < 0.5)"));
-				assertFalse(shader.contains("200.0 * width * pixelDirection / viewport"));
+				assertTrue(shader.contains("outlineWorldWidth(position.z, profiled) * vec3(outlineNormal.xy, 0.0)"));
+				assertTrue(shader.contains("bool screenSpace = Flags.y > 0.5;"));
+				assertTrue(shader.contains("float pixels = outlinePixelWidth(position.z, profiled);"));
+				assertTrue(shader.contains("gl_Position.xy += 2.0 * pixels * outlineNormal.xy * ToonViewport.zw * gl_Position.w;"));
+				assertFalse(shader.contains("Flags.y > 0.5 && HeadForward.w < 0.5"));
 				assertFalse(shader.contains("HeadForward.w < 0.5 && Flags.y > 0.5"));
 			String fragment = resource("toon_shader_entity.fsh");
 			assertTrue(fragment.contains("mat4 ToonModelViewMatrix;"));
@@ -118,6 +121,8 @@ class ToonShaderResourceTest {
 	void usesMinecraftReverseZAndBiasForCompositePasses() throws Exception {
 		String renderer = Files.readString(Path.of("src/main/java/com/modularmods/mcgltf/ToonShaderRenderer.java"));
 		assertTrue(renderer.contains("outline ? -128.0F : 128.0F"));
+		assertTrue(renderer.contains("boolean cull = !outline && !doubleSided;"));
+		assertTrue(renderer.contains("new ProjectionUniform(PROJECTION,"));
 		assertFalse(renderer.contains("new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false)"));
 		assertFalse(renderer.contains("copyTextureToTexture(target.getDepthTexture()"));
 		assertFalse(renderer.contains("copyTextureToTexture(target.getColorTexture()"));

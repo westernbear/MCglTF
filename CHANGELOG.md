@@ -1,5 +1,14 @@
 # Changelog
 
+## 26.3-2.5.2
+
+### Fixed
+
+- ToonShader: use the smoothed normal for interior ramp shading as well as outlines and rebuild the tangent frame around it, so low-poly or split-normal meshes no longer show triangle facets.
+- ToonShader: expand screen-space outlines in pixels using the `ToonViewport` uniform and stop back-face culling the inverted-hull outline pass so single-sided materials keep their outlines.
+- ToonShader: anti-alias the face SDF terminator with `fwidth` instead of a fixed SDF band.
+- ToonAssetGenerator: emit `faceShadowOffset` (`-0.15`) for face materials so generated profiles match the offline Celerant tool and `ToonAssetParityTest`.
+
 ## 26.3-2.5.0
 
 ### Changed

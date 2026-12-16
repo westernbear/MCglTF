@@ -48,6 +48,7 @@ layout(std140) uniform ToonDraw {
 
 layout(std140) uniform ToonProjection {
     mat4 ToonProjectionMatrix;
+    vec4 ToonViewport;
 };
 
 layout(location = 0) in vec4 vertexColor;
@@ -109,12 +110,9 @@ float faceShadow(vec2 uv, vec3 lightDirection) {
         shadowUv.x = mix(shadowUv.x, 1.0 - shadowUv.x, step(0.0, crossDirection));
         sdf = texture(FaceLightMapTexture, shadowUv).r;
     }
-    // Soften the terminator over a narrow SDF band: procedural maps have no
-    // hand-painted contour detail, and a binary step turns any remaining
-    // straightness in the isolines into a visible seam (ZZZ/Endfield shipped
-    // shaders carry an explicit smoothness channel for the same reason).
     float shadowEdge = -0.5 * forwardDotLight + 0.5 + FaceParams.y;
-    float shadow = smoothstep(shadowEdge - 0.045, shadowEdge + 0.045, sdf);
+    float antialias = max(fwidth(sdf), 0.001) * 0.75;
+    float shadow = smoothstep(shadowEdge - antialias, shadowEdge + antialias, sdf);
     float forceLit = texture(FaceShadowTexture, uv).a;
     return mix(shadow, 1.0, forceLit);
 }

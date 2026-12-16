@@ -6,6 +6,7 @@ uniform sampler2D ToonDepth;
 
 layout(std140) uniform ToonProjection {
     mat4 ToonProjectionMatrix;
+    vec4 ToonViewport;
 };
 
 layout(location = 0) in vec2 texCoord;

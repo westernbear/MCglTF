@@ -54,6 +54,7 @@ uniform samplerBuffer SkinData;
 
 layout(std140) uniform ToonProjection {
     mat4 ToonProjectionMatrix;
+    vec4 ToonViewport;
 };
 
 layout(location = 0) out vec4 vertexColor;
@@ -90,20 +91,37 @@ vec3 decodeSmoothNormal(uint packedValue) {
     return octDecode(oct);
 }
 
-float outlineWidth(float viewZ) {
+float outlineMask() {
     float mask = textureLod(OutlineWidthTexture, UV0, 0.0).g;
     if (Flags.z > 0.5) {
         mask *= Color.a;
     }
-    bool profiled = HeadForward.w > 0.5;
-    if (!profiled && Flags.y < 0.5) {
-        return 0.01 * OutlineParams.x * mask;
-    }
+    return mask;
+}
+
+float outlineDistanceScale(float viewZ) {
     float fovFactor = 2.414 / max(abs(ToonProjectionMatrix[1][1]), 0.0001);
     float z = abs(viewZ * fovFactor);
     float denominator = max(OutlineWidthParams.y - OutlineWidthParams.x, 0.0001);
     float k = clamp((z - OutlineWidthParams.x) / denominator, 0.0, 1.0);
-    return 0.01 * OutlineParams.x * mix(OutlineWidthParams.z, OutlineWidthParams.w, k) * mask;
+    return mix(OutlineWidthParams.z, OutlineWidthParams.w, k);
+}
+
+float outlineWorldWidth(float viewZ, bool profiled) {
+    float width = 0.01 * OutlineParams.x * outlineMask();
+    return profiled ? width * outlineDistanceScale(viewZ) : width;
+}
+
+float outlinePixelWidth(float viewZ, bool profiled) {
+    // Two pixels per unit keeps the authored widths readable at 16:9 while
+    // staying close to Genshin's thin character lines.
+    float width = OutlineParams.x * 2.0 * outlineMask();
+    return profiled ? width * outlineDistanceScale(viewZ) : width;
+}
+
+vec3 fallbackTangent(vec3 normal) {
+    return abs(normal.x) < abs(normal.z)
+        ? vec3(0.0, -normal.z, normal.y) : vec3(-normal.y, normal.x, 0.0);
 }
 
 void main() {
@@ -152,43 +170,63 @@ void main() {
     }
 
     vec3 position = (ToonModelViewMatrix * vec4(localPosition, 1.0)).xyz;
-    vec3 normal = normalize(mat3(ToonNormalMatrix) * localNormal);
-    vec3 tangentDirection = mat3(ToonModelViewMatrix) * localTangent;
-    tangentDirection -= normal * dot(normal, tangentDirection);
+    vec3 geometricNormal = normalize(mat3(ToonNormalMatrix) * localNormal);
+    vec3 transformedTangent = mat3(ToonModelViewMatrix) * localTangent;
+    vec3 tangentDirection = transformedTangent - geometricNormal * dot(transformedTangent, geometricNormal);
     if (dot(tangentDirection, tangentDirection) <= 0.000000000001) {
-        tangentDirection = abs(normal.x) < abs(normal.z)
-            ? vec3(0.0, -normal.z, normal.y) : vec3(-normal.y, normal.x, 0.0);
+        tangentDirection = fallbackTangent(geometricNormal);
     }
     tangentDirection = normalize(tangentDirection);
-    vec4 tangent = vec4(tangentDirection, sourceTangent.w);
-    vec3 bitangent = cross(normal, tangentDirection) * sourceTangent.w;
+    vec3 bitangent = cross(geometricNormal, tangentDirection) * sourceTangent.w;
     vec3 tangentSmoothNormal = decodeSmoothNormal(LineWidth);
-    vec3 smoothNormal = normalize(tangentDirection * tangentSmoothNormal.x
-        + bitangent * tangentSmoothNormal.y + normal * tangentSmoothNormal.z);
+    vec3 smoothNormal = tangentDirection * tangentSmoothNormal.x
+        + bitangent * tangentSmoothNormal.y + geometricNormal * tangentSmoothNormal.z;
+    if (dot(smoothNormal, smoothNormal) > 0.000000000001) {
+        smoothNormal = normalize(smoothNormal);
+    } else {
+        smoothNormal = geometricNormal;
+    }
+
+    // The smoothed normal is the shading normal for the interior surface too,
+    // so low-poly or split-normal meshes do not show triangle facets in the
+    // toon ramp. Rebuild the tangent around it for normal mapping.
+    vec3 shadingTangent = transformedTangent - smoothNormal * dot(transformedTangent, smoothNormal);
+    if (dot(shadingTangent, shadingTangent) <= 0.000000000001) {
+        shadingTangent = fallbackTangent(smoothNormal);
+    }
+    shadingTangent = normalize(shadingTangent);
+    vec4 tangent = vec4(shadingTangent, sourceTangent.w);
+
 #ifdef TOON_SHADER_OUTLINE
-    // Match UnityGenshinToonShader: expand in view-space XY using the smooth normal
-    // when profiled, but fall back to the geometric normal when the projected
-    // direction degenerates so silhouette tips do not drop out.
-    vec3 outlineSource = HeadForward.w > 0.5 ? smoothNormal : normal;
-    vec3 outlineNormal = outlineSource;
-    outlineNormal.z = 0.0;
+    // Inverted hull: expand the silhouette in screen space. When the mesh uses
+    // world-space outlines (legacy MToon or an explicit profile), keep the
+    // official view-space offset instead.
+    vec3 outlineSource = smoothNormal;
+    vec3 outlineNormal = vec3(outlineSource.x, outlineSource.y, 0.0);
     float outlineLength = length(outlineNormal);
     if (outlineLength <= 0.0001) {
-        outlineNormal = normal;
-        outlineNormal.z = 0.0;
+        outlineNormal = vec3(geometricNormal.x, geometricNormal.y, 0.0);
+        outlineLength = length(outlineNormal);
+    }
+    if (outlineLength <= 0.0001) {
+        outlineNormal = vec3(position.x, position.y, 0.0);
         outlineLength = length(outlineNormal);
     }
     outlineNormal = outlineLength > 0.0001
         ? outlineNormal / outlineLength : vec3(0.0, 1.0, 0.0);
     vec3 viewDirection = length(position) > 0.0001 ? normalize(position) : vec3(0.0, 0.0, -1.0);
     position += 0.01 * OutlineParams.y * viewDirection;
-    position += outlineWidth(position.z) * vec3(outlineNormal.xy, 0.0);
+    bool profiled = HeadForward.w > 0.5;
+    bool screenSpace = Flags.y > 0.5;
+    if (!screenSpace) {
+        position += outlineWorldWidth(position.z, profiled) * vec3(outlineNormal.xy, 0.0);
+    }
 #endif
     gl_Position = ToonProjectionMatrix * vec4(position, 1.0);
 #ifdef TOON_SHADER_OUTLINE
-    if (Flags.y > 0.5 && HeadForward.w < 0.5) {
-        float width = outlineWidth(position.z);
-        gl_Position.xy += 2.0 * width * outlineNormal.xy * gl_Position.w;
+    if (screenSpace) {
+        float pixels = outlinePixelWidth(position.z, profiled);
+        gl_Position.xy += 2.0 * pixels * outlineNormal.xy * ToonViewport.zw * gl_Position.w;
     }
     gl_Position.xy += ScreenOffset.zw * gl_Position.w;
 #else
@@ -203,6 +241,6 @@ void main() {
     texCoord0 = UV0;
     backTexCoord = vec2(UV1) / 32767.0;
     viewPosition = position;
-    viewNormal = normal;
+    viewNormal = smoothNormal;
     viewTangent = tangent;
 }

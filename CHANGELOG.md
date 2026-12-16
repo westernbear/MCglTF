@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.3-2.5.3
+
+### Fixed
+
+- Bundle the public API classes (`com.modularmods.mcgltf.api.*`, including `MCglTFApi` and `GltfRenderable`) into the Fabric and NeoForge loader JARs. Previously only the separate `mcgltf-api` compile-time JAR contained them, so installing just the loader JAR caused `NoClassDefFoundError` in mods such as Celerant.
+
 ## 26.3-2.5.2
 
 ### Fixed

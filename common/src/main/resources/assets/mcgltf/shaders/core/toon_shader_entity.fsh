@@ -49,6 +49,7 @@ layout(std140) uniform ToonDraw {
 layout(std140) uniform ToonProjection {
     mat4 ToonProjectionMatrix;
     vec4 ToonViewport;
+    vec4 ToonSupersample;
 };
 
 layout(location = 0) in vec4 vertexColor;
@@ -159,8 +160,7 @@ vec3 outlineColor(float encodedMaterial, float material) {
 }
 
 void main() {
-    ivec2 sceneSize = textureSize(SceneDepth, 0);
-    vec2 screenUv = gl_FragCoord.xy / vec2(sceneSize);
+    vec2 screenUv = gl_FragCoord.xy * ToonViewport.zw;
 #ifndef TOON_SHADER_OUTLINE
     float sceneEyeDepth = linearEyeDepth(texture(SceneDepth, screenUv).r);
     float currentEyeDepth = abs(viewPosition.z);

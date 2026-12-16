@@ -25,6 +25,12 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
 final class ToonShaderPostProcess {
+	/**
+	 * Character targets are rendered at this multiple of the main target size and
+	 * resolved down into the main target, so hull outlines and depth-derived rim
+	 * masks get real subpixel coverage instead of single-sample stair steps.
+	 */
+	static final int SUPERSAMPLE = 4;
 	private static final int BLOOM_LEVELS = 2;
 	private static final int COLOR_USAGE = GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT;
 	static final GpuFormat RIM_FORMAT = GpuFormat.RGBA16_FLOAT;
@@ -105,11 +111,13 @@ final class ToonShaderPostProcess {
 			return false;
 		}
 		GpuFormat desiredFormat = hdrFormat();
+		int renderWidth = Math.max(1, target.width * SUPERSAMPLE);
+		int renderHeight = Math.max(1, target.height * SUPERSAMPLE);
 		if (toonHdr != null && toonDepth != null && toonRim != null && toonRimParams != null
 			&& toonRimMask != null && toonHdrView != null && toonDepthView != null && toonRimView != null
 			&& toonRimParamsView != null && toonRimMaskView != null
 			&& toonHdrFormat == desiredFormat
-			&& toonHdr.getWidth(0) == target.width && toonHdr.getHeight(0) == target.height
+			&& toonHdr.getWidth(0) == renderWidth && toonHdr.getHeight(0) == renderHeight
 			&& toonDepth.getFormat() == depth.getFormat()) {
 			return true;
 		}
@@ -120,18 +128,17 @@ final class ToonShaderPostProcess {
 				RenderSystem.getCompiledPipeline(pipeline);
 			}
 			toonHdrFormat = desiredFormat;
-			toonHdr = texture("MCglTF ToonShader HDR", desiredFormat, target.width, target.height);
+			toonHdr = texture("MCglTF ToonShader HDR", desiredFormat, renderWidth, renderHeight);
 			toonHdrView = RenderSystem.getDevice().createTextureView(toonHdr);
 			toonDepth = RenderSystem.getDevice().createTexture("MCglTF ToonShader depth",
 				GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING,
-				depth.getFormat(), target.width, target.height, 1, 1);
+				depth.getFormat(), renderWidth, renderHeight, 1, 1);
 			toonDepthView = RenderSystem.getDevice().createTextureView(toonDepth);
-			toonRim = texture("MCglTF ToonShader rim", RIM_FORMAT, target.width, target.height);
+			toonRim = texture("MCglTF ToonShader rim", RIM_FORMAT, renderWidth, renderHeight);
 			toonRimView = RenderSystem.getDevice().createTextureView(toonRim);
-			toonRimParams = texture("MCglTF ToonShader rim params", RIM_PARAMS_FORMAT, target.width, target.height);
+			toonRimParams = texture("MCglTF ToonShader rim params", RIM_PARAMS_FORMAT, renderWidth, renderHeight);
 			toonRimParamsView = RenderSystem.getDevice().createTextureView(toonRimParams);
-			toonRimMask = texture("MCglTF ToonShader rim mask", RIM_MASK_FORMAT,
-				Math.max(1, (target.width + 1) / 2), Math.max(1, (target.height + 1) / 2));
+			toonRimMask = texture("MCglTF ToonShader rim mask", RIM_MASK_FORMAT, renderWidth, renderHeight);
 			toonRimMaskView = RenderSystem.getDevice().createTextureView(toonRimMask);
 			int width = Math.max(1, Math.round(target.width / 8.0F));
 			int height = Math.max(1, Math.round(target.height / 8.0F));

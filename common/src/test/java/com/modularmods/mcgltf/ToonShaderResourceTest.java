@@ -152,6 +152,24 @@ class ToonShaderResourceTest {
 	}
 
 	@Test
+	void supersamplesCharacterTargetsForAntiAliasedOutlinesAndRim() throws Exception {
+		String vertex = resource("toon_shader_entity.vsh");
+		assertTrue(vertex.contains("float width = OutlineParams.x * 2.0 * outlineMask() * ToonSupersample.x;"));
+		String fragment = resource("toon_shader_entity.fsh");
+		assertTrue(fragment.contains("vec2 screenUv = gl_FragCoord.xy * ToonViewport.zw;"));
+		String rimMask = resource("toon_rim_mask.fsh");
+		assertTrue(rimMask.contains("params.x * ToonSupersample.x / float(fullSize.x)"));
+		String postProcess = Files.readString(Path.of(
+			"src/main/java/com/modularmods/mcgltf/ToonShaderPostProcess.java"));
+		assertTrue(postProcess.contains("static final int SUPERSAMPLE = 4;"));
+		assertTrue(postProcess.contains("target.width * SUPERSAMPLE"));
+		String renderer = Files.readString(Path.of(
+			"src/main/java/com/modularmods/mcgltf/ToonShaderRenderer.java"));
+		assertTrue(renderer.contains("new Vector4f(supersample, target.width, target.height, 0.0F)"));
+		assertTrue(renderer.contains("enableScissor(pass, frameBounds, supersample, renderWidth, renderHeight)"));
+	}
+
+	@Test
 	void toleratesBiasedSelfDepthWithoutDisablingForegroundOcclusion() throws Exception {
 		String fragment = resource("toon_shader_entity.fsh");
 		assertTrue(fragment.contains("#ifndef TOON_SHADER_OUTLINE"));

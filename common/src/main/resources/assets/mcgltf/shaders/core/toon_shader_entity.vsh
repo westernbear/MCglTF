@@ -55,6 +55,7 @@ uniform samplerBuffer SkinData;
 layout(std140) uniform ToonProjection {
     mat4 ToonProjectionMatrix;
     vec4 ToonViewport;
+    vec4 ToonSupersample;
 };
 
 layout(location = 0) out vec4 vertexColor;
@@ -114,8 +115,10 @@ float outlineWorldWidth(float viewZ, bool profiled) {
 
 float outlinePixelWidth(float viewZ, bool profiled) {
     // Two pixels per unit keeps the authored widths readable at 16:9 while
-    // staying close to Genshin's thin character lines.
-    float width = OutlineParams.x * 2.0 * outlineMask();
+    // staying close to Genshin's thin character lines. ToonViewport addresses
+    // the supersampled character target, so scale the pixel width by the same
+    // factor to keep the resolved outline at its intended screen width.
+    float width = OutlineParams.x * 2.0 * outlineMask() * ToonSupersample.x;
     return profiled ? width * outlineDistanceScale(viewZ) : width;
 }
 

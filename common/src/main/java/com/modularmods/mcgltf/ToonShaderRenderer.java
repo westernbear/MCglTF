@@ -69,7 +69,7 @@ final class ToonShaderRenderer {
 	private static final int DRAW_UBO_SIZE = new Std140SizeCalculator()
 		.putVec4().putVec4().putVec4().putVec4().putVec4().putMat4f().putMat4f().get();
 	private static final int SKIN_UBO_SIZE = MAX_SKIN_JOINTS * 64;
-	private static final int PROJECTION_UBO_SIZE = new Std140SizeCalculator().putMat4f().putVec4().get();
+	private static final int PROJECTION_UBO_SIZE = new Std140SizeCalculator().putMat4f().putVec4().putVec4().get();
 	private static final Matrix4f ZERO_MATRIX = new Matrix4f().zero();
 	private static final VertexFormat VERTEX_FORMAT = VertexFormat.builder(0)
 		.addAttribute("Position", GpuFormat.RGB32_FLOAT)
@@ -465,10 +465,14 @@ final class ToonShaderRenderer {
 				GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
 				GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
 				GpuTextureView sceneDepthView = target.getDepthTextureView();
-				float viewportWidth = Math.max(1.0F, target.width);
-				float viewportHeight = Math.max(1.0F, target.height);
+				int supersample = ToonShaderPostProcess.SUPERSAMPLE;
+				int renderWidth = Math.max(1, target.width * supersample);
+				int renderHeight = Math.max(1, target.height * supersample);
+				float viewportWidth = renderWidth;
+				float viewportHeight = renderHeight;
 				var projectionUniform = PROJECTION_UNIFORMS.writeData(new ProjectionUniform(PROJECTION,
-					new Vector4f(viewportWidth, viewportHeight, 1.0F / viewportWidth, 1.0F / viewportHeight)));
+					new Vector4f(viewportWidth, viewportHeight, 1.0F / viewportWidth, 1.0F / viewportHeight),
+					new Vector4f(supersample, target.width, target.height, 0.0F)));
 				GpuTextureView lightmapView = minecraft.gameRenderer.levelLightmap();
 				try (RenderPass pass = encoder.createRenderPass(
 					ToonShaderPostProcess.basePassDescriptor("MCglTF ToonShader base pass"))) {
@@ -483,7 +487,7 @@ final class ToonShaderRenderer {
 					RenderPipeline maskPipeline = rimMaskPipeline();
 					try (RenderPass pass = encoder.createRenderPass(() -> "MCglTF ToonShader rim mask",
 						ToonShaderPostProcess.rimMaskView(), Optional.of(ToonShaderPostProcess.RIM_CLEAR))) {
-						enableScissorHalf(pass, frameBounds);
+						enableScissor(pass, frameBounds, supersample, renderWidth, renderHeight);
 						pass.setPipeline(RenderSystem.getCompiledPipeline(maskPipeline));
 						RenderSystem.bindDefaultUniforms(pass);
 						pass.setUniform("ToonProjection", projectionUniform);
@@ -494,7 +498,7 @@ final class ToonShaderRenderer {
 					RenderPipeline rimPipeline = rimPipeline(hdrFormat);
 					try (RenderPass pass = encoder.createRenderPass(() -> "MCglTF ToonShader rim composite",
 						ToonShaderPostProcess.colorView(), Optional.empty())) {
-						enableScissor(pass, frameBounds);
+						enableScissor(pass, frameBounds, supersample, renderWidth, renderHeight);
 						pass.setPipeline(RenderSystem.getCompiledPipeline(rimPipeline));
 						RenderSystem.bindDefaultUniforms(pass);
 						pass.setUniform("ToonRim", ToonShaderPostProcess.rimView(), nearest);
@@ -532,30 +536,14 @@ final class ToonShaderRenderer {
 		}
 	}
 
-	private static void enableScissor(RenderPass pass, int[] bounds) {
+	private static void enableScissor(RenderPass pass, int[] bounds, int scale, int targetWidth, int targetHeight) {
 		if (bounds == null || bounds.length != 4) {
 			return;
 		}
-		int x = Math.max(0, bounds[0]);
-		int y = Math.max(0, bounds[1]);
-		int width = bounds[2] - x;
-		int height = bounds[3] - y;
-		if (width > 0 && height > 0) {
-			pass.enableScissor(x, y, width, height);
-		}
-	}
-
-	private static void enableScissorHalf(RenderPass pass, int[] bounds) {
-		if (bounds == null || bounds.length != 4) {
-			return;
-		}
-		RenderTarget target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-		int halfWidth = Math.max(1, (target.width + 1) / 2);
-		int halfHeight = Math.max(1, (target.height + 1) / 2);
-		int x = Math.max(0, bounds[0] / 2);
-		int y = Math.max(0, bounds[1] / 2);
-		int right = Math.min(halfWidth, (bounds[2] + 1) / 2);
-		int top = Math.min(halfHeight, (bounds[3] + 1) / 2);
+		int x = Math.max(0, bounds[0] * scale);
+		int y = Math.max(0, bounds[1] * scale);
+		int right = Math.min(targetWidth, bounds[2] * scale);
+		int top = Math.min(targetHeight, bounds[3] * scale);
 		int width = right - x;
 		int height = top - y;
 		if (width > 0 && height > 0) {
@@ -1051,11 +1039,11 @@ final class ToonShaderRenderer {
 		}
 	}
 
-	private record ProjectionUniform(Matrix4f projection, Vector4f viewport)
+	private record ProjectionUniform(Matrix4f projection, Vector4f viewport, Vector4f supersample)
 		implements DynamicGpuDataStorage.DynamicGpuData {
 		@Override
 		public void write(ByteBuffer buffer) {
-			Std140Builder.intoBuffer(buffer).putMat4f(projection).putVec4(viewport);
+			Std140Builder.intoBuffer(buffer).putMat4f(projection).putVec4(viewport).putVec4(supersample);
 		}
 	}
 }

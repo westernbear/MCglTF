@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.3-2.5.4
+
+### Fixed
+
+- ToonShader: render character targets (color, depth, rim, rim params and rim mask) at 4x supersampling and resolve down into the main target with linear filtering, eliminating stair-stepped outline silhouettes and aliased rim edges. Rim mask now matches the supersampled depth target and keeps its authored screen-space width.
+
 ## 26.3-2.5.3
 
 ### Fixed
@@ -20,7 +26,7 @@
 ### Changed
 
 - Port to Minecraft 26.3: rendering APIs moved from Blaze3D to Renderpearl (`com.mojang.renderpearl`), pipelines compile on demand through the pipeline cache (`RenderPipelines.register` is now private), samplers are declared as `COMBINED_IMAGE_SAMPLER` uniforms, and custom shaders use `#include` with explicit `layout(location = ...)` attributes/varyings.
-- **Breaking:** `DynamicUniformStorage` replaced by `DynamicGpuDataStorageMapped` (`writeUniform` → `writeData`).
+- **Breaking:** `DynamicUniformStorage` replaced by `DynamicGpuDataStorageMapped` (`writeUniform` ??`writeData`).
 - Fabric Loader 0.19.5, Fabric API 0.169.0+26.3, Iris 1.12.3+26.3, Sodium 0.9.4+mc26.3, NeoForge 26.3.0.119, Loom 1.17.21, ModDevGradle 2.0.150, Gradle 9.6.0.
 
 ## 26.2-2.4.0

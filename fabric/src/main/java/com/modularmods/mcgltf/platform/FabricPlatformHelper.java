@@ -2,16 +2,20 @@ package com.modularmods.mcgltf.platform;
 
 import java.util.List;
 import java.util.Map;
-import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import com.modularmods.mcgltf.Constants;
 import com.modularmods.mcgltf.internal.InternalModelReceiver;
 import com.modularmods.mcgltf.platform.services.IPlatformHelper;
 
 import de.javagl.jgltf.model.GltfModel;
+import net.fabricmc.fabric.api.client.rendering.v1.FeatureRendererRegistry;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.fabricmc.fabric.api.resource.v1.reloader.SimpleReloadListener;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.renderer.feature.FeatureRenderer;
+import net.minecraft.client.renderer.feature.FeatureRendererType;
+import net.minecraft.client.renderer.feature.submit.SubmitNode;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.PreparableReloadListener.SharedState;
@@ -56,24 +60,8 @@ public final class FabricPlatformHelper implements IPlatformHelper {
 	}
 
 	@Override
-	public BooleanSupplier createShaderModProbe() {
-		if (!isModLoaded("iris")) {
-			return () -> false;
-		}
-		try {
-			Class<?> irisApi = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
-			Object api = irisApi.getMethod("getInstance").invoke(null);
-			var query = irisApi.getMethod("isShaderPackInUse");
-			return () -> {
-				try {
-					return (boolean) query.invoke(api);
-				} catch (ReflectiveOperationException exception) {
-					return false;
-				}
-			};
-		} catch (ReflectiveOperationException exception) {
-			Constants.LOG.debug("Could not initialize the Iris shader-state probe", exception);
-			return () -> false;
-		}
+	public <T extends SubmitNode> void registerFeatureRenderer(FeatureRendererType<T> type,
+		Supplier<FeatureRenderer<T>> renderer) {
+		FeatureRendererRegistry.register(type, renderer);
 	}
 }

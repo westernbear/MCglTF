@@ -1,6 +1,5 @@
 package com.modularmods.mcgltf;
 
-import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -116,14 +115,14 @@ final class ToonShaderMaterial {
 		return mappedNormal;
 	}
 
-	void queue(PoseStack.Pose pose, float[] positions, float[] normals, float[] tangents, float[] smoothNormals,
-		float[] texcoords, float[] backTexcoords, int[] vertexColors, int[] indices, int packedLight,
-		ToonShaderModel.Frame frame, Object geometryKey, boolean allowResident, Matrix4f[] skinMatrices,
-		Object skinKey, int[] skinJoints, float[] skinWeights, int skinInfluences, int skinJointCount,
-		float[] objectBounds) {
-		ToonShaderRenderer.queue(pose, positions, normals, tangents, smoothNormals, texcoords, backTexcoords,
-			vertexColors, indices, packedLight, material, frame, geometryKey, allowResident, skinMatrices, skinKey,
-			skinJoints, skinWeights, skinInfluences, skinJointCount, objectBounds);
+	boolean hasOutline() {
+		return material.outline() && material.outlineWidth() > 0.0F;
+	}
+
+	void queue(PoseStack.Pose pose, GpuMesh mesh, int[] triangles, float[] skinRows, float[] morphWeights,
+		int packedLight, ToonShaderModel.Frame frame, float[] objectBounds) {
+		ToonShaderRenderer.queue(pose, mesh, triangles, skinRows, morphWeights, packedLight, material, frame,
+			objectBounds);
 	}
 
 	private static float value(float value, float fallback) {

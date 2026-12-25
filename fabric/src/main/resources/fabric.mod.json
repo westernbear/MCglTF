@@ -10,8 +10,7 @@
   ],
   "contact": {
     "homepage": "https://www.curseforge.com/minecraft/mc-mods/mcgltf",
-    "sources": "https://github.com/singlerr/MCglTF-1.20.4",
-    "issues": "https://github.com/singlerr/MCglTF-1.20.4/issues"
+    "sources": "https://github.com/westernbear/MCglTF"
   },
   "license": "${license}",
   "icon": "assets/mcgltf/icon.png",

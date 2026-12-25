@@ -1,5 +1,6 @@
 package com.modularmods.mcgltf;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -27,15 +28,9 @@ class ToonShaderResourceTest {
 		try (var stream = getClass().getResourceAsStream(
 			"/assets/mcgltf/shaders/core/toon_shader_entity.vsh")) {
 			String shader = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-			assertTrue(shader.contains("ToonModelViewMatrix * vec4(localPosition, 1.0)"));
-			assertTrue(shader.contains("mat3(ToonNormalMatrix) * localNormal"));
-			assertTrue(shader.contains("SkinData"));
-			assertTrue(shader.contains("ToonSkinMatrices"));
-			assertTrue(shader.contains("transpose(inverse(mat3(matrix)))"));
-				assertTrue(shader.contains("decodeTangent(UV2)"));
-				assertTrue(shader.contains("decodeSmoothNormal(LineWidth)"));
-				assertTrue(shader.contains("tangentDirection * tangentSmoothNormal.x"));
-				assertTrue(shader.contains("vec3 smoothNormal = tangentDirection * tangentSmoothNormal.x"));
+			assertTrue(shader.contains("ToonModelViewMatrix * vec4(vertex.position, 1.0)"));
+			assertTrue(shader.contains("mat3(ToonNormalMatrix) * vertex.normal"));
+			assertTrue(shader.contains("gltfSmoothNormal(vertex.normal, vertex.tangent, vertex.handedness)"));
 				assertTrue(shader.contains("viewNormal = smoothNormal;"));
 				assertTrue(shader.contains("outlineLength <= 0.0001"));
 				assertTrue(shader.contains("outlineWorldWidth(position.z, profiled) * vec3(outlineNormal.xy, 0.0)"));
@@ -67,12 +62,14 @@ class ToonShaderResourceTest {
 				assertTrue(shader.contains("texture(AlphaTexture, uv).a"));
 				assertTrue(shader.contains("FaceParams.w > 0.5 ? baseSample.a : texture(FaceLightMapTexture, uv).b"));
 				assertTrue(shader.contains("mappedNormal.xy *= MainLightDirection.w"));
-				assertTrue(shader.contains("color = srgbToLinear(color);"));
+				assertTrue(shader.contains("color = srgbToLinear(color) * styleOutlineBrightness * sceneLight();"));
 				assertTrue(shader.contains("srgbToLinear(BlushColor.rgb)"));
 				assertTrue(shader.contains("profiled ? vec3(emissionSample.r) : baseSample.a * emissionMask"));
 			assertFalse(shader.contains("TOON_SHADER_DEPTH_ONLY"));
 			assertTrue(shader.contains("profiled ? albedo * rampColor"));
-			assertTrue(shader.contains("vec4(finalColor * alpha, alpha)"));
+			assertTrue(shader.contains("vec2(column, row)).rgb), night)"),
+				"dusk must blend the two ramp colours, not the row address");
+			assertTrue(shader.contains("vec4(color * alpha, alpha) * visible"));
 			assertFalse(shader.contains("SceneColor"));
 			String rimMask = resource("toon_rim_mask.fsh");
 			assertTrue(rimMask.contains("offsetDepth - center"));
@@ -111,18 +108,30 @@ class ToonShaderResourceTest {
 
 	@Test
 	void matchesSkyRendererCelestialDirections() {
-		assertDirection(ToonShaderModel.celestialDirection(0.0F), 0.0F, 1.0F);
-		assertDirection(ToonShaderModel.celestialDirection(90.0F), -1.0F, 0.0F);
-		assertDirection(ToonShaderModel.celestialDirection(180.0F), 0.0F, -1.0F);
-		assertDirection(ToonShaderModel.celestialDirection(270.0F), 1.0F, 0.0F);
+		assertDirection(ToonShaderModel.celestialDirection(0.0F, 0.0F), 0.0F, 1.0F, 0.0F);
+		assertDirection(ToonShaderModel.celestialDirection(90.0F, 0.0F), -1.0F, 0.0F, 0.0F);
+		assertDirection(ToonShaderModel.celestialDirection(180.0F, 0.0F), 0.0F, -1.0F, 0.0F);
+		assertDirection(ToonShaderModel.celestialDirection(270.0F, 0.0F), 1.0F, 0.0F, 0.0F);
+		// Iris turns a noon sun with sunPathRotation = -40 towards the south.
+		assertDirection(ToonShaderModel.celestialDirection(0.0F, -40.0F), 0.0F, 0.7660F, 0.6428F);
+	}
+
+	@Test
+	void faceProxyBorrowsSphereNormalsOnlyOnTheHead() {
+		// Cheek, nose side, cheek, and a neck vertex that does not follow the head. Every real normal points up.
+		float[] positions = {-1, 0, 0, 0.1F, 0, 1, 1, 0, 0, 0, -2, 0};
+		float[] normals = {0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0};
+		ToonShaderModel.applyFaceProxy(positions, normals, new float[] {1, 1, 1, 0},
+			new Vector3f(0, 0, 1));
+		// The sphere sits one half width behind the foremost point, here at the origin.
+		assertArrayEquals(
+			new float[] {-1, 0, 0, 0.0995F, 0, 0.995F, 1, 0, 0, 0, 1, 0}, normals, 1.0E-3F);
 	}
 
 	@Test
 	void usesMinecraftReverseZAndBiasForCompositePasses() throws Exception {
 		String renderer = Files.readString(Path.of("src/main/java/com/modularmods/mcgltf/ToonShaderRenderer.java"));
 		assertTrue(renderer.contains("outline ? -128.0F : 128.0F"));
-		assertTrue(renderer.contains("boolean cull = !outline && !doubleSided;"));
-		assertTrue(renderer.contains("new ProjectionUniform(PROJECTION,"));
 		assertFalse(renderer.contains("new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false)"));
 		assertFalse(renderer.contains("copyTextureToTexture(target.getDepthTexture()"));
 		assertFalse(renderer.contains("copyTextureToTexture(target.getColorTexture()"));
@@ -161,34 +170,25 @@ class ToonShaderResourceTest {
 		assertTrue(rimMask.contains("params.x * ToonSupersample.x / float(fullSize.x)"));
 		String postProcess = Files.readString(Path.of(
 			"src/main/java/com/modularmods/mcgltf/ToonShaderPostProcess.java"));
-		assertTrue(postProcess.contains("static final int SUPERSAMPLE = 4;"));
+		assertTrue(postProcess.contains("static final int SUPERSAMPLE = 2;"));
 		assertTrue(postProcess.contains("target.width * SUPERSAMPLE"));
 		String renderer = Files.readString(Path.of(
 			"src/main/java/com/modularmods/mcgltf/ToonShaderRenderer.java"));
-		assertTrue(renderer.contains("new Vector4f(supersample, target.width, target.height, 0.0F)"));
+		assertTrue(renderer.contains(".putVec4(supersample, target.width, target.height, 0.0F)"));
 		assertTrue(renderer.contains("enableScissor(pass, frameBounds, supersample, renderWidth, renderHeight)"));
 	}
 
 	@Test
 	void toleratesBiasedSelfDepthWithoutDisablingForegroundOcclusion() throws Exception {
 		String fragment = resource("toon_shader_entity.fsh");
-		assertTrue(fragment.contains("#ifndef TOON_SHADER_OUTLINE"));
 		assertTrue(fragment.contains(
 			"currentEyeDepth > sceneEyeDepth + max(0.002, currentEyeDepth * 0.002)"));
 	}
 
-	@Test
-	void toonRequestsSkipTheShaderPackEntityPass() throws Exception {
-		String model = Files.readString(Path.of(
-			"src/main/java/com/modularmods/mcgltf/RenderedGltfModel.java"));
-		assertTrue(model.contains("if (queueToon) {"));
-		assertTrue(model.contains("render(pose, consumer, light, overlay, geometry, submittedIndices);"));
-	}
-
-	private static void assertDirection(Vector3f direction, float x, float y) {
+	private static void assertDirection(Vector3f direction, float x, float y, float z) {
 		assertEquals(x, direction.x, 0.00001F);
-		assertEquals(y, direction.y, 0.00001F);
-		assertEquals(0.0F, direction.z, 0.00001F);
+		assertEquals(y, direction.y, 0.0001F);
+		assertEquals(z, direction.z, 0.0001F);
 	}
 
 	private String resource(String name) throws Exception {
@@ -201,6 +201,6 @@ class ToonShaderResourceTest {
 	void packsTangentHandednessAndSmoothNormalIntoNativeVertexSlots() {
 		assertEquals(0x40007FFF, ToonShaderVertexPacking.packTangent(new Vector3f(1, 0, 0), 1));
 		assertEquals(0x4000FFFF, ToonShaderVertexPacking.packTangent(new Vector3f(1, 0, 0), -1));
-		assertEquals(0x7FFF0000, ToonShaderVertexPacking.packSmoothNormal(new Vector3f(0, 1, 0)));
+		assertEquals(0x7FFF0000, ToonShaderVertexPacking.packNormal(new Vector3f(0, 1, 0)));
 	}
 }

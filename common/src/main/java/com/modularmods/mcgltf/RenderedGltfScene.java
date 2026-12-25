@@ -2,6 +2,8 @@ package com.modularmods.mcgltf;
 
 import java.util.List;
 
+import com.mojang.blaze3d.ProjectionType;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.Minecraft;
@@ -51,11 +53,20 @@ public final class RenderedGltfScene {
 			lastStatic = staticPose;
 			shaderModActive = MCglTFImpl.getInstance().isShaderModActive();
 		}
-		ToonShaderModel.Frame toonFrame = shaderModActive && packedOverlay == RenderedGltfModel.MTOON_OVERLAY_REQUEST
-			? toonShader.frame(poseStack, frameSnapshots) : null;
+		if (shaderModActive && IrisApiProbe.isRenderingShadowPass()) {
+			for (RenderedGltfModel.Primitive primitive : primitives) {
+				primitive.submitShadow(poseStack, collector, packedLight, frameSnapshots, view);
+			}
+			return;
+		}
+		// The inventory draws its preview after the world, where no shader pack and no toon pass will pick it up.
+		boolean shaderModActive = this.shaderModActive
+			&& RenderSystem.getProjectionType() != ProjectionType.ORTHOGRAPHIC;
+		ToonShaderModel.Frame toonFrame = !shaderModActive || packedOverlay == RenderedGltfModel.MTOON_OVERLAY_REQUEST
+			? toonShader.frame(poseStack, frameSnapshots, packedLight, shaderModActive) : null;
 		for (RenderedGltfModel.Primitive primitive : primitives) {
 			primitive.submit(poseStack, collector, packedLight, packedOverlay, frameSnapshots, shaderModActive,
-				toonFrame, view, staticPose);
+				toonFrame, view);
 		}
 	}
 

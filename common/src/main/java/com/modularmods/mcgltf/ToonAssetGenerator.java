@@ -93,9 +93,9 @@ public final class ToonAssetGenerator {
 			// Screen-space outlines resolve to roughly twice the width in pixels, so
 			// anything below about 0.5 breaks up into a dotted line.
 			entry.put("outlineWidth",
-				category == Category.HAIR || category == Category.CLOTH ? 0.85 : 0.68);
+				category == Category.HAIR || category == Category.CLOTH ? 0.60 : 0.52);
 			entry.put("outlineZOffset", 1.0);
-			entry.put("outlineColor", box(sheets.outlineTint(index)));
+			entry.put("outlineColor", box(sheets.outlineTint(index, category)));
 			// The reference leaves the terminator at half Lambert and widens it with
 			// smoothness alone; the ramp gradient is only visible across this band.
 			// Skin gets a wider band so the terminator melts over joints instead of

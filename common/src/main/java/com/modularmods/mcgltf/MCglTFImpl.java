@@ -8,7 +8,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import org.apache.commons.io.IOUtils;
@@ -37,7 +36,6 @@ public final class MCglTFImpl extends MCglTFApi implements ResourceReloadBridge 
 	private final Map<Identifier, Supplier<ByteBuffer>> loadedImageResources = new HashMap<>();
 	private final List<InternalModelReceiver> gltfModelReceivers = new ArrayList<>();
 	private final List<Runnable> gltfRenderData = new ArrayList<>();
-	private BooleanSupplier shaderModActive = () -> false;
 	private boolean initialized;
 
 	private MCglTFImpl() {
@@ -63,8 +61,7 @@ public final class MCglTFImpl extends MCglTFApi implements ResourceReloadBridge 
 			initialized = true;
 		}
 		MCglTFApi.register(this);
-		MToonRenderTypes.bootstrap();
-		shaderModActive = Services.PLATFORM.createShaderModProbe();
+		Services.PLATFORM.registerFeatureRenderer(GltfFeatureRenderer.TYPE, GltfFeatureRenderer::new);
 		Services.PLATFORM.registerClientResourceReloadListener(this);
 	}
 
@@ -190,7 +187,7 @@ public final class MCglTFImpl extends MCglTFApi implements ResourceReloadBridge 
 
 	@Override
 	public boolean isShaderModActive() {
-		return shaderModActive.getAsBoolean();
+		return IrisApiProbe.isShaderPackInUse();
 	}
 
 	private static Logger logger() {

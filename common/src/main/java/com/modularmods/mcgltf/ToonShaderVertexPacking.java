@@ -13,7 +13,7 @@ final class ToonShaderVertexPacking {
 		return x | (handedness < 0.0F ? 0x8000 : 0) | y << 16;
 	}
 
-	static int packSmoothNormal(Vector3f normal) {
+	static int packNormal(Vector3f normal) {
 		float[] oct = octEncode(normal);
 		int x = Math.round(oct[0] * 32767.0F) & 0xFFFF;
 		int y = Math.round(oct[1] * 32767.0F) & 0xFFFF;

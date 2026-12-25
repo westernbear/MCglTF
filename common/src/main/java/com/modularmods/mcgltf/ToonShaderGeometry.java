@@ -1,15 +1,17 @@
 package com.modularmods.mcgltf;
 
+import org.joml.Matrix4fc;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
 
 import com.jme3.util.mikktspace.MikkTSpaceContext;
 import com.jme3.util.mikktspace.MikktspaceTangentGenerator;
 
-record ToonShaderGeometry(float[] tangents, float[] smoothNormals, float[][] morphTangents) {
-	static final int MAX_SKIN_JOINTS = 256;
+/** Rest-pose tangents and tangent-space smooth normals; the vertex shader rebuilds both around the deformed normal. */
+record ToonShaderGeometry(float[] tangents, float[] smoothNormals) {
 	static ToonShaderGeometry create(float[] positions, float[] normals, float[] texcoords, int[] indices,
-		float[] sourceTangents, float[] encodedSmoothNormals, float[][] morphTangents,
-		boolean requiresMappedTangents, boolean allowGeneratedSmoothNormals, float smoothNormalCosine) {
+		float[] sourceTangents, float[] encodedSmoothNormals, boolean requiresMappedTangents,
+		boolean allowGeneratedSmoothNormals, float smoothNormalCosine) {
 		if (normals == null) {
 			return null;
 		}
@@ -33,7 +35,34 @@ record ToonShaderGeometry(float[] tangents, float[] smoothNormals, float[][] mor
 		if (smoothNormals == null) {
 			return null;
 		}
-		return new ToonShaderGeometry(tangents, smoothNormals, morphTangents);
+		return new ToonShaderGeometry(tangents, smoothNormals);
+	}
+
+	/**
+	 * Pixels a sphere can reach as {@code {left, bottom, right, top}}: the planes through the camera that touch it.
+	 * Holds for perspective and orthographic matrices; a sphere around or behind the camera can reach every pixel.
+	 */
+	static int[] screenBounds(Matrix4fc clip, Vector3f center, double radius, int margin, int width, int height) {
+		Vector4f point = new Vector4f(center, 1.0F);
+		Vector4f depth = clip.getRow(3, new Vector4f());
+		double w = depth.dot(point);
+		double r2 = radius * radius;
+		double a = w * w - r2 * (depth.x * depth.x + depth.y * depth.y + depth.z * depth.z);
+		if (w <= 0.0D || a <= 1.0E-6D * w * w) {
+			return new int[] {0, 0, width, height};
+		}
+		int[] bounds = new int[4];
+		for (int axis = 0; axis < 2; axis++) {
+			Vector4f row = clip.getRow(axis, new Vector4f());
+			double p = row.dot(point);
+			double b = p * w - r2 * (row.x * depth.x + row.y * depth.y + row.z * depth.z);
+			double c = p * p - r2 * (row.x * row.x + row.y * row.y + row.z * row.z);
+			double spread = Math.sqrt(Math.max(0.0D, b * b - a * c));
+			int size = axis == 0 ? width : height;
+			bounds[axis] = (int) Math.max(0.0D, Math.floor(((b - spread) / a * 0.5D + 0.5D) * size) - margin);
+			bounds[axis + 2] = (int) Math.min(size, Math.ceil(((b + spread) / a * 0.5D + 0.5D) * size) + margin);
+		}
+		return bounds;
 	}
 
 	private static float[] orthogonalTangents(float[] normals) {
@@ -139,14 +168,12 @@ record ToonShaderGeometry(float[] tangents, float[] smoothNormals, float[][] mor
 	}
 
 	private static final class TangentContext implements MikkTSpaceContext {
-		private static final float SAME_TANGENT = 0.9999F;
 		private final float[] positions;
 		private final float[] normals;
 		private final float[] texcoords;
 		private final int[] indices;
 		private final float[] tangents;
 		private final boolean[] assigned;
-		private boolean conflict;
 
 		private TangentContext(float[] positions, float[] normals, float[] texcoords, int[] indices) {
 			this.positions = positions;
@@ -186,18 +213,16 @@ record ToonShaderGeometry(float[] tangents, float[] smoothNormals, float[][] mor
 		public void setTSpaceBasic(float[] tangent, float sign, int face, int vertex) {
 			int index = indices[face * 3 + vertex];
 			int offset = index * 4;
-			if (assigned[index]) {
-				float dot = tangents[offset] * tangent[0] + tangents[offset + 1] * tangent[1]
-					+ tangents[offset + 2] * tangent[2];
-				if (dot < SAME_TANGENT || tangents[offset + 3] != (sign < 0.0F ? -1.0F : 1.0F)) {
-					conflict = true;
-				}
+			float handedness = sign < 0.0F ? -1.0F : 1.0F;
+			// Faces that share a vertex rarely agree exactly; the vertex takes the mean of those that
+			// wind the same way as the first one.
+			if (assigned[index] && tangents[offset + 3] != handedness) {
 				return;
 			}
-			tangents[offset] = tangent[0];
-			tangents[offset + 1] = tangent[1];
-			tangents[offset + 2] = tangent[2];
-			tangents[offset + 3] = sign < 0.0F ? -1.0F : 1.0F;
+			tangents[offset] += tangent[0];
+			tangents[offset + 1] += tangent[1];
+			tangents[offset + 2] += tangent[2];
+			tangents[offset + 3] = handedness;
 			assigned[index] = true;
 		}
 
@@ -212,9 +237,6 @@ record ToonShaderGeometry(float[] tangents, float[] smoothNormals, float[][] mor
 		}
 
 		private boolean complete() {
-			if (conflict) {
-				return false;
-			}
 			for (int index : indices) {
 				if (!assigned[index]) {
 					return false;

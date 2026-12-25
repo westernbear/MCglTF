@@ -1,6 +1,16 @@
 # MCglTF for Minecraft 26.3
 
-A client-side glTF/GLB/VRM model loader for Minecraft 26.3 on **Fabric** and **NeoForge**. Models are submitted through Minecraft's render pipeline, so vanilla rendering, Iris 1.12.x, entity passes, and first-person hand passes share the same state management instead of using raw OpenGL hooks.
+A client-side glTF/GLB/VRM model loader for Minecraft 26.3 on **Fabric** and **NeoForge**. Models are submitted through Minecraft's render pipeline, so vanilla rendering, Iris 1.12.x, entity passes, and first-person hand passes share the same state management instead of using raw OpenGL hooks. Skinning, morph targets, and outlines run on the GPU.
+
+![The same character without the ToonShader and in its three styles while the sun crosses the sky](docs/images/styles.webp)
+
+*One VRM, one ShaderPack (BSL), four renderings: the pack's own lighting, then the `GENSHIN`, `ZENLESS_ZONE_ZERO`, and `ENDFIELD` styles.*
+
+![An avatar rendered by MCglTF in twelve ShaderPacks](docs/images/shaderpacks.webp)
+
+*The same renderer in twelve ShaderPacks, with no code or settings for any of them.*
+
+*Model: Sendagaya Shino, a VRoid Project sample ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)). Recorded in Minecraft 26.3 through [Celerant](https://github.com/westernbear/celerant), which draws its avatars with MCglTF.*
 
 [![](https://cf.way2muchnoise.eu/title/mcgltf.svg)](https://www.curseforge.com/minecraft/mc-mods/mcgltf) [![](https://cf.way2muchnoise.eu/versions/mcgltf.svg)](https://www.curseforge.com/minecraft/mc-mods/mcgltf) [![](https://cf.way2muchnoise.eu/mcgltf.svg)](https://www.curseforge.com/minecraft/mc-mods/mcgltf)
 
@@ -53,8 +63,8 @@ Example mod: https://github.com/ModularMods/MCglTF-Example
 
 ```gradle
 dependencies {
-    modCompileOnly "com.modularmods.mcgltf:mcgltf-api:26.3-2.5.4"
-    modRuntimeOnly "com.modularmods.mcgltf:MCglTF-Fabric:26.3-2.5.4"
+    modCompileOnly "com.modularmods.mcgltf:mcgltf-api:26.3-2.6.0"
+    modRuntimeOnly "com.modularmods.mcgltf:MCglTF-Fabric:26.3-2.6.0"
 }
 ```
 
@@ -91,10 +101,13 @@ Implementation types (`RenderedGltfModel`, `ToonShader`, etc.) remain in the int
 - [x] Skinning with up to eight joint influences
 - [x] Runtime node transforms and morph targets
 - [x] Zero-scale node culling
-- [x] Opaque-first stable batching and cached CPU deformation
+- [x] Skinning, morph targets, and outlines in the vertex shader, with one shared skinning buffer per model
+- [x] Opaque-first stable batching
 - [x] Vanilla and Iris-compatible first-/third-person submission
-- [x] VRM 0.x MToon base/shade textures with per-material shift/toony ramp and rim
+- [x] VRM 0.x and 1.0 MToon base/shade textures with per-material shift/toony ramp and rim
 - [x] Angle-limited smooth MToon normals and standard-entity inverted-hull outlines
+- [x] Three ToonShader styles (`GENSHIN`, `ZENLESS_ZONE_ZERO`, `ENDFIELD`), each with its own tunable parameters
+- [x] ToonShader characters follow the light of the scene, cast the ShaderPack's shadow, and are covered by water and glass
 - [x] Optional ToonShader materials with LightMap ramps, face SDF, head axes, depth rim, material outlines, matcap/specular, emission, blush, and day/night ramps
 
 MToon uses a dedicated managed Blaze3D entity pass when ShaderPacks are off: the VRM 0.x `VRM.materialProperties` base and shade textures are mixed at the material's `_ShadeShift`/`_ShadeToony` light boundary with a small parameter rim. The controls travel in the generated shade texture alpha, which the managed pass restores before writing opacity. When Iris has an active ShaderPack, ordinary MCglTF callers still use its standard entity pass and never enter the ToonShader renderer.
@@ -167,9 +180,9 @@ Set `version` in `gradle.properties`, commit and push the release commit, then r
 
 GitHub Actions builds and publishes:
 
-- `mcgltf-api-26.2-*.jar`
-- `MCglTF-Fabric-26.2-*.jar` (+ sources)
-- `MCglTF-NeoForge-26.2-*.jar` (+ sources)
+- `mcgltf-api-26.3-*.jar`
+- `MCglTF-Fabric-26.3-*.jar`
+- `MCglTF-NeoForge-26.3-*.jar`
 
 ## Credit
 

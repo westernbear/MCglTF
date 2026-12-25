@@ -28,9 +28,11 @@ final class ToonShaderPostProcess {
 	/**
 	 * Character targets are rendered at this multiple of the main target size and
 	 * resolved down into the main target, so hull outlines and depth-derived rim
-	 * masks get real subpixel coverage instead of single-sample stair steps.
+	 * masks get real subpixel coverage instead of single-sample stair steps. Two is
+	 * where the resolve's single bilinear tap averages every sample exactly; a larger
+	 * factor would skip most of the pixels it paid for.
 	 */
-	static final int SUPERSAMPLE = 4;
+	static final int SUPERSAMPLE = 2;
 	private static final int BLOOM_LEVELS = 2;
 	private static final int COLOR_USAGE = GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT;
 	static final GpuFormat RIM_FORMAT = GpuFormat.RGBA16_FLOAT;

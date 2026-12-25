@@ -43,6 +43,7 @@ final class ToonMaterialSheets {
 
 	private final GltfModel model;
 	private final ToonVrmData vrm;
+	private final Map<MaterialModel, RenderedGltfModel.MToonProfile> mtoon;
 	// A character's textures reach several thousand pixels a side, so the decoded copy
 	// is large enough that holding every one of them is worse than decoding twice. The
 	// sheets for a material are derived together, so remembering the last one is enough.
@@ -52,6 +53,7 @@ final class ToonMaterialSheets {
 	ToonMaterialSheets(GltfModel model, ToonVrmData vrm) {
 		this.model = model;
 		this.vrm = vrm;
+		this.mtoon = RenderedGltfModel.mtoonMaterials(model);
 	}
 
 	/** The material's own colour, either its base colour texture or its flat factor. */
@@ -75,7 +77,7 @@ final class ToonMaterialSheets {
 		TextureModel texture = pbr.getBaseColorTexture();
 		if (texture == null || texture.getImageModel() == null
 			|| texture.getImageModel().getImageData() == null) {
-			float[] factor = pbr.getBaseColorFactor();
+			float[] factor = baseColor(pbr);
 			return ToonImage.solid(quantise(factor[0]), quantise(factor[1]), quantise(factor[2]),
 				quantise(factor[3]));
 		}
@@ -85,6 +87,22 @@ final class ToonMaterialSheets {
 			throw new IllegalStateException(
 				"material " + materialIndex + " has an undecodable base colour texture", exception);
 		}
+	}
+
+	private float[] baseColor(MaterialModelV2 material) {
+		return mtoon.getOrDefault(material, RenderedGltfModel.MToonProfile.NONE).baseColor(material.getBaseColorFactor());
+	}
+
+	/** What the texture is multiplied by. Black surfaces show their matcap instead, so they keep the texture's hue. */
+	private float[] textureTint(int materialIndex) {
+		if (model.getMaterialModels().get(materialIndex) instanceof MaterialModelV2 pbr
+			&& pbr.getBaseColorTexture() != null) {
+			float[] color = baseColor(pbr);
+			if (color[0] + color[1] + color[2] > 0.0F) {
+				return color;
+			}
+		}
+		return new float[] {1.0F, 1.0F, 1.0F, 1.0F};
 	}
 
 	/**
@@ -119,11 +137,11 @@ final class ToonMaterialSheets {
 	}
 
 	/**
-	 * Outline colour: Genshin outlines are darkened, slightly saturated versions of the
-	 * material's own colour rather than one flat black, which is what keeps a line
-	 * readable against both a bright and a dark material.
+	 * Outline colour: the material's own colour taken one step past its shadow. White hair
+	 * gets a lavender grey line and skin a red brown one, as in the reference, where a
+	 * uniformly darkened colour would turn both into the same near black.
 	 */
-	double[] outlineTint(int materialIndex) {
+	double[] outlineTint(int materialIndex, Category category) {
 		ToonImage albedo = albedo(materialIndex);
 		float[] mean = new float[3];
 		float[] weights = new float[albedo.width() * albedo.height()];
@@ -137,16 +155,18 @@ final class ToonMaterialSheets {
 			}
 		}
 		float divisor = Math.max(pairwiseSum(weights, 0, weights.length), 1.0E-6F);
+		float[] color = textureTint(materialIndex);
 		float grey = 0.0F;
 		float[] luminance = {0.2126F, 0.7152F, 0.0722F};
 		for (int channel = 0; channel < 3; channel++) {
-			mean[channel] /= divisor;
+			mean[channel] = mean[channel] / divisor * color[channel];
 			grey += mean[channel] * luminance[channel];
 		}
+		float[] shade = ToonToneSheets.shade(category);
 		double[] tint = new double[4];
 		for (int channel = 0; channel < 3; channel++) {
 			float saturated = clamp(grey + (mean[channel] - grey) * 1.35F);
-			tint[channel] = round(clamp(saturated * 0.34F + 0.03F));
+			tint[channel] = round(clamp(saturated * shade[channel] * shade[channel] * 0.78F));
 		}
 		tint[3] = 1.0;
 		return tint;
@@ -160,8 +180,8 @@ final class ToonMaterialSheets {
 	 * The facial SDF pair. The shader lights a face pixel while the stored value is at
 	 * least {@code (1 - dot(headForward, light)) / 2}, so what is stored is the
 	 * horizontal angle the light may swing away from the front before this pixel turns
-	 * dark. Deriving that from the head's own azimuth is what keeps the boundary
-	 * sweeping around the cheek instead of cutting a Lambert wedge over the nose.
+	 * dark. The normals come from a sphere around the head, never from the face itself:
+	 * any share of the real normal brings the nose and eye socket blotches back.
 	 */
 	FaceSheets faceSheets(int materialIndex) {
 		ToonImage albedo = albedo(materialIndex);
@@ -296,18 +316,15 @@ final class ToonMaterialSheets {
 			for (int x = 0; x < width; x++) {
 				int texel = y * width + x;
 				float rightward = (sample.position(texel, 0) - centerX) * rightSign;
-				int bin = Math.min((int)(centeredY[texel] * heightBins), heightBins - 1);
-				float localHalfWidth = Math.max(widthProfile[bin],
+				// Between bin centres the width is interpolated; stepping it would notch the boundary.
+				float binPosition = clamp(centeredY[texel] * heightBins - 0.5F, 0.0F, heightBins - 1.0F);
+				int lower = (int)binPosition;
+				int upper = Math.min(lower + 1, heightBins - 1);
+				float localHalfWidth = Math.max(widthProfile[lower]
+					+ (widthProfile[upper] - widthProfile[lower]) * (binPosition - lower),
 					Math.max(halfWidth * 0.20F, 1.0E-4F));
 				float sphereSine = clamp(rightward
 					/ Math.max((float)Math.hypot(rightward, localHalfWidth), 1.0E-6F), -1.0F, 1.0F);
-				float normalHorizontal = Math.max(
-					(float)Math.hypot(sample.normal(texel, 0), sample.normal(texel, 2)), 1.0E-6F);
-				float normalSine = clamp(sample.normal(texel, 0) * rightSign / normalHorizontal,
-					-1.0F, 1.0F);
-				// A little of the true normal keeps brow and cheek structure; too much
-				// brings the nose triangle back.
-				float blended = clamp(0.78F * sphereSine + 0.22F * normalSine, -1.0F, 1.0F);
 				float blush = Math.max(
 					gaussian(centeredX[texel], centeredY[texel], features.blushLeftX(),
 						features.blushLeftY(), 0.18F, 0.08F),
@@ -319,8 +336,8 @@ final class ToonMaterialSheets {
 					gaussian(centeredX[texel], centeredY[texel], features.eyeRightX(),
 						features.eyeRightY(), 0.14F, 0.06F));
 				boolean onFace = face[texel];
-				light.set(x, y, 0, onFace ? clamp(0.5F + 0.5F * blended) : 0.0F);
-				light.set(x, y, 1, onFace ? clamp(0.5F - 0.5F * blended) : 0.0F);
+				light.set(x, y, 0, onFace ? clamp(0.5F + 0.5F * sphereSine) : 0.0F);
+				light.set(x, y, 1, onFace ? clamp(0.5F - 0.5F * sphereSine) : 0.0F);
 				light.set(x, y, 2, onFace ? clamp(blush * 0.85F) : 0.0F);
 				light.set(x, y, 3, 1.0F);
 				shadow.set(x, y, 0, 1.0F);

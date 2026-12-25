@@ -1,12 +1,17 @@
 package com.modularmods.mcgltf.platform;
 
-import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import com.modularmods.mcgltf.Constants;
 import com.modularmods.mcgltf.platform.services.IPlatformHelper;
 
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.loading.FMLLoader;
+import net.neoforged.neoforge.client.event.RegisterFeatureRenderersEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.minecraft.client.renderer.feature.FeatureRenderer;
+import net.minecraft.client.renderer.feature.FeatureRendererType;
+import net.minecraft.client.renderer.feature.submit.SubmitNode;
 
 public final class NeoForgePlatformHelper implements IPlatformHelper {
 
@@ -31,24 +36,9 @@ public final class NeoForgePlatformHelper implements IPlatformHelper {
 	}
 
 	@Override
-	public BooleanSupplier createShaderModProbe() {
-		if (!isModLoaded("oculus") && !isModLoaded("iris")) {
-			return () -> false;
-		}
-		try {
-			Class<?> irisApi = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
-			Object api = irisApi.getMethod("getInstance").invoke(null);
-			var query = irisApi.getMethod("isShaderPackInUse");
-			return () -> {
-				try {
-					return (boolean) query.invoke(api);
-				} catch (ReflectiveOperationException exception) {
-					return false;
-				}
-			};
-		} catch (ReflectiveOperationException exception) {
-			Constants.LOG.debug("Could not initialize the shader-state probe on NeoForge", exception);
-			return () -> false;
-		}
+	public <T extends SubmitNode> void registerFeatureRenderer(FeatureRendererType<T> type,
+		Supplier<FeatureRenderer<T>> renderer) {
+		NeoForge.EVENT_BUS.addListener(RegisterFeatureRenderersEvent.class,
+			event -> event.register(type, renderer.get()));
 	}
 }

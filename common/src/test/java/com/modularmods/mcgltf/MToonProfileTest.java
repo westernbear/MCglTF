@@ -35,6 +35,25 @@ class MToonProfileTest {
 	}
 
 	@Test
+	void blackMetalTakesTheColourOfItsMatcap() {
+		try (NativeImage metal = new NativeImage(3, 1, false); NativeImage rim = new NativeImage(3, 1, false)) {
+			metal.setPixel(0, 0, 0xFFFF8000);
+			metal.setPixel(1, 0, 0xFF804000);
+			metal.setPixel(2, 0, 0xFF000000);
+			rim.setPixel(0, 0, 0xFFFFFFFF);
+			rim.setPixel(1, 0, 0xFF000000);
+			rim.setPixel(2, 0, 0xFF000000);
+			float darkest = 4.0F / 255.0F;
+			assertArrayEquals(new float[] {128.0F / 255.0F, 64.0F / 255.0F, darkest, 0.25F},
+				RenderedGltfModel.matcapColor(0.25F, metal), 1.0E-6F);
+			assertArrayEquals(new float[] {darkest, darkest, darkest, 1.0F},
+				RenderedGltfModel.matcapColor(1.0F, rim), 1.0E-6F);
+			assertArrayEquals(new float[] {darkest, darkest, darkest, 1.0F},
+				RenderedGltfModel.matcapColor(1.0F, null), 1.0E-6F);
+		}
+	}
+
+	@Test
 	void smoothsNearbySplitNormalsWithoutRoundingHardEdges() {
 		float[] positions = {1, 2, 3, 1, 2, 3, 1, 2, 3};
 		float[] normals = {1, 0, 0, 0.8F, 0.6F, 0, -1, 0, 0};
@@ -59,7 +78,18 @@ class MToonProfileTest {
 		assertEquals(7, profile.shadeTextureIndex());
 		assertEquals(ARGB.color(255, 128, 64, 255), profile.shadeTint());
 		assertEquals(238, profile.toonControl());
-		assertEquals(3, profile.overlay());
+	}
+
+	@Test
+	void takesTheBaseColorAsTheExporterMeantIt() {
+		float[] factor = {0.5F, 1.0F, 0.0F, 0.25F};
+		// UniVRM 0.44 wrote the sRGB color into the glTF factor as it was; later versions convert the factor only.
+		var vrm0 = RenderedGltfModel.MToonProfile.from(Map.of("shader", "VRM/MToon",
+			"vectorProperties", Map.of("_Color", List.of(0.75F, 0.5F, 0.25F, 1.0F))));
+		assertArrayEquals(new float[] {0.75F, 0.5F, 0.25F, 1.0F}, vrm0.baseColor(factor), 1.0E-6F);
+		assertArrayEquals(new float[] {0.7297F, 1.0F, 0.0F, 0.25F},
+			RenderedGltfModel.MToonProfile.fromVrm1(Map.of()).baseColor(factor), 1.0E-4F);
+		assertArrayEquals(factor, RenderedGltfModel.MToonProfile.NONE.baseColor(factor));
 	}
 
 	@Test

@@ -315,6 +315,7 @@ final class ToonShaderRenderer {
 					drawAll(pass, true, neutralUniform, styleUniform);
 				}
 				ToonShaderPostProcess.apply(encoder, target, frameBounds);
+				ToonShaderPostProcess.applyDepth(encoder, target, frameBounds);
 				failedColorTarget = null;
 			} catch (RuntimeException exception) {
 				failedColorTarget = target.getColorTexture();

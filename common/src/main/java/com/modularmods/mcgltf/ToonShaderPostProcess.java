@@ -14,6 +14,8 @@ import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
@@ -55,6 +57,10 @@ final class ToonShaderPostProcess {
 		.withUniform("ToonHdr", UniformType.COMBINED_IMAGE_SAMPLER)
 		.withUniform("BloomTexture", UniformType.COMBINED_IMAGE_SAMPLER)
 		.build();
+	private static final BindGroupLayout DEPTH_LAYOUT = BindGroupLayout.builder()
+		.withUniform("ToonHdr", UniformType.COMBINED_IMAGE_SAMPLER)
+		.withUniform("ToonDepth", UniformType.COMBINED_IMAGE_SAMPLER)
+		.build();
 	private static final RenderPipeline PREFILTER = pipeline("toon_bloom_prefilter", "toon_bloom_prefilter",
 		SOURCE_LAYOUT, GpuFormat.RGBA16_FLOAT, ColorTargetState.WRITE_ALL, false);
 	private static final RenderPipeline BLUR_HORIZONTAL_1X = pipeline("toon_bloom_horizontal_1x", "toon_bloom_blur",
@@ -71,8 +77,11 @@ final class ToonShaderPostProcess {
 	private static final RenderPipeline RESOLVE_WITHOUT_BLOOM = pipeline("toon_post_resolve_without_bloom",
 		"toon_post_resolve", RESOLVE_LAYOUT, GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_COLOR, true,
 		"TOON_NO_BLOOM");
+	private static final RenderPipeline RESOLVE_DEPTH = builder("toon_depth_resolve", "toon_depth_resolve",
+		DEPTH_LAYOUT, GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_NONE, false)
+		.withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, true)).build();
 	private static final RenderPipeline[] PIPELINES = {PREFILTER, BLUR_HORIZONTAL_1X, BLUR_HORIZONTAL_2X,
-		BLUR_VERTICAL_1X, UPSAMPLE, RESOLVE, RESOLVE_WITHOUT_BLOOM};
+		BLUR_VERTICAL_1X, UPSAMPLE, RESOLVE, RESOLVE_WITHOUT_BLOOM, RESOLVE_DEPTH};
 
 	private static GpuTexture toonHdr;
 	private static GpuTextureView toonHdrView;
@@ -106,6 +115,7 @@ final class ToonShaderPostProcess {
 			|| !depth.getFormat().hasDepthAspect()
 			|| (color.usage() & GpuTexture.USAGE_RENDER_ATTACHMENT) == 0
 			|| (depth.usage() & GpuTexture.USAGE_TEXTURE_BINDING) == 0
+			|| (depth.usage() & GpuTexture.USAGE_RENDER_ATTACHMENT) == 0
 			|| target.getColorTextureView() == null) {
 			return false;
 		}
@@ -225,6 +235,24 @@ final class ToonShaderPostProcess {
 		compositePass(encoder, target, bounds, "post resolve", RESOLVE, linear);
 	}
 
+	/** Leaves the characters in the depth of the picture, for the depth of field or occlusion other mods add to it. */
+	static void applyDepth(CommandEncoder encoder, RenderTarget target, int[] bounds) {
+		GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+		GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+		try (RenderPass pass = encoder.createRenderPass(
+			RenderPassDescriptor.builder(() -> "MCglTF ToonShader depth resolve")
+				.withColorAttachment(target.getColorTextureView(), Optional.empty())
+				.withDepthAttachment(target.getDepthTextureView(), OptionalDouble.empty())
+				.build())) {
+			applyScissor(pass, bounds);
+			pass.setPipeline(RenderSystem.getCompiledPipeline(RESOLVE_DEPTH));
+			RenderSystem.bindDefaultUniforms(pass);
+			pass.setUniform("ToonHdr", toonHdrView, linear);
+			pass.setUniform("ToonDepth", toonDepthView, nearest);
+			pass.draw(3, 1, 0, 0);
+		}
+	}
+
 	private static void compositePass(CommandEncoder encoder, RenderTarget target, int[] bounds, String name,
 		RenderPipeline pipeline, GpuSampler sampler) {
 		try (RenderPass pass = encoder.createRenderPass(() -> "MCglTF ToonShader " + name,
@@ -331,7 +359,17 @@ final class ToonShaderPostProcess {
 
 	private static RenderPipeline pipeline(String name, String shader, BindGroupLayout layout,
 		GpuFormat format, int writeMask, boolean blend, String... defines) {
-		RenderPipeline.Builder builder = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
+		RenderPipeline.Builder builder = builder(name, shader, layout, format, writeMask, blend);
+		for (String define : defines) {
+			builder.withShaderDefine(define);
+		}
+		// 26.3: RenderPipelines.register is private; the pipeline cache compiles on demand.
+		return builder.build();
+	}
+
+	private static RenderPipeline.Builder builder(String name, String shader, BindGroupLayout layout,
+		GpuFormat format, int writeMask, boolean blend) {
+		return RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
 			.withLocation(Identifier.fromNamespaceAndPath(Constants.MOD_ID, "pipeline/" + name))
 			.withVertexShader(Identifier.withDefaultNamespace("core/screenquad"))
 			.withFragmentShader(Identifier.fromNamespaceAndPath(Constants.MOD_ID, "core/" + shader))
@@ -339,10 +377,5 @@ final class ToonShaderPostProcess {
 			.withColorTargetState(new ColorTargetState(blend
 				? Optional.of(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA) : Optional.empty(), format, writeMask))
 			.withCull(false);
-		for (String define : defines) {
-			builder.withShaderDefine(define);
-		}
-		// 26.3: RenderPipelines.register is private; the pipeline cache compiles on demand.
-		return builder.build();
 	}
 }

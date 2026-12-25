@@ -63,8 +63,8 @@ Example mod: https://github.com/ModularMods/MCglTF-Example
 
 ```gradle
 dependencies {
-    modCompileOnly "com.modularmods.mcgltf:mcgltf-api:26.3-2.6.0"
-    modRuntimeOnly "com.modularmods.mcgltf:MCglTF-Fabric:26.3-2.6.0"
+    modCompileOnly "com.modularmods.mcgltf:mcgltf-api:26.3-2.6.1"
+    modRuntimeOnly "com.modularmods.mcgltf:MCglTF-Fabric:26.3-2.6.1"
 }
 ```
 

@@ -129,6 +129,16 @@ class ToonShaderResourceTest {
 	}
 
 	@Test
+	void leavesTheCharacterInTheDepthOfThePicture() throws Exception {
+		String renderer = Files.readString(Path.of("src/main/java/com/modularmods/mcgltf/ToonShaderRenderer.java"));
+		assertTrue(renderer.contains("ToonShaderPostProcess.applyDepth(encoder, target, frameBounds)"));
+		String resolve = Files.readString(Path.of(
+			"src/main/resources/assets/mcgltf/shaders/core/toon_depth_resolve.fsh"));
+		assertTrue(resolve.contains("gl_FragDepth"));
+		assertTrue(resolve.contains("ivec2(gl_FragCoord.xy) * " + ToonShaderPostProcess.SUPERSAMPLE + ";"));
+	}
+
+	@Test
 	void usesMinecraftReverseZAndBiasForCompositePasses() throws Exception {
 		String renderer = Files.readString(Path.of("src/main/java/com/modularmods/mcgltf/ToonShaderRenderer.java"));
 		assertTrue(renderer.contains("outline ? -128.0F : 128.0F"));

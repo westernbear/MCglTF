@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.3-2.6.1
+
+### Fixed
+
+- ToonShader: characters are part of the scene depth. Depth of field, ambient occlusion, and other screen effects that run after the level no longer see through them, which blurred faces and drew the edges of the background across them.
+
 ## 26.3-2.6.0
 
 ### Added
